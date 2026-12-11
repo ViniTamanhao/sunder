@@ -1,32 +1,107 @@
-use std::process::Command;
+use serde_json::Value;
+use std::process::{Command, Output};
 
+fn cli(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_sunder"))
+        .args(args)
+        .output()
+        .unwrap()
+}
 #[test]
-fn status_distinguishes_expected_denials_from_failures() {
-    let binary = env!("CARGO_BIN_EXE_sunder");
-    for flag in ["--revoke-grant", "--remove-binding"] {
-        assert!(
-            Command::new(binary)
-                .args(["demo", flag])
-                .output()
-                .unwrap()
-                .status
-                .success()
-        );
+fn machine_and_human_queries() {
+    let path = "examples/multi-hop/sunder.toml";
+    let args = ["inspect", path, "--component", "plugin", "--format", "json"];
+    let output = cli(&args);
+    assert!(output.status.success());
+    assert_eq!(output.stdout, cli(&args).stdout);
+    let v: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(v["schema_version"], 1);
+    assert_eq!(v["components"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        v["components"][0]["potential_indirect"][0]["holder"],
+        "storage"
+    );
+    for (args, needle) in [
+        (vec!["validate", path], "Validated multi-hop"),
+        (vec!["inspect", path], "Component: relay"),
+        (
+            vec!["explain", path, "plugin", "protected-kv"],
+            "Potential indirect authority: true",
+        ),
+        (
+            vec![
+                "explain",
+                "examples/revoked-grant/sunder.toml",
+                "plugin",
+                "protected-kv",
+            ],
+            "Unreachable",
+        ),
+        (vec!["run", path], "relay -> storage.record-sample"),
+        (vec!["demo"], "{7: 100042}"),
+        (vec!["demo", "--revoke-grant"], "Protected map: {}"),
+    ] {
+        let out = cli(&args);
+        assert!(out.status.success());
+        assert!(String::from_utf8_lossy(&out.stdout).contains(needle));
     }
+    for (args, needle) in [
+        (
+            vec!["explain", path, "absent", "protected-kv"],
+            "unknown component",
+        ),
+        (
+            vec!["explain", path, "plugin", "other"],
+            "unknown capability",
+        ),
+        (vec!["demo", "--remove-binding"], "missing required binding"),
+        (
+            vec![
+                "inspect",
+                "examples/missing-binding/sunder.toml",
+                "--format",
+                "json",
+            ],
+            "missing required binding",
+        ),
+        (vec!["invalid"], "Usage"),
+    ] {
+        let out = cli(&args);
+        assert!(!out.status.success());
+        assert!(out.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&out.stderr).contains(needle));
+    }
+    let empty = tempfile::tempdir().unwrap();
     assert!(
-        !Command::new(binary)
-            .arg("invalid")
-            .output()
+        !Command::new(env!("CARGO_BIN_EXE_sunder"))
+            .current_dir(empty.path())
+            .arg("demo")
+            .status()
             .unwrap()
-            .status
             .success()
     );
-    let empty = tempfile::tempdir().unwrap();
-    let failure = Command::new(binary)
-        .current_dir(empty.path())
-        .arg("demo")
-        .output()
-        .unwrap();
-    assert!(!failure.status.success());
-    assert!(String::from_utf8_lossy(&failure.stderr).contains("build guests"));
+}
+
+#[test]
+fn unexpected_guest_trap_is_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let manifest = include_str!("../examples/storage-demo/sunder.toml")
+        .replace(
+            "../../target/wasm32-wasip2/release/sunder_storage.wasm",
+            "trap.wasm",
+        )
+        .replace(
+            "../../target",
+            &format!("{}/target", env!("CARGO_MANIFEST_DIR")),
+        );
+    let path = dir.path().join("sunder.toml");
+    std::fs::write(&path, manifest).unwrap();
+    std::fs::write(
+        dir.path().join("trap.wasm"),
+        wat::parse_str(include_str!("fixtures/trapping-storage.wat")).unwrap(),
+    )
+    .unwrap();
+    let out = cli(&["run", path.to_str().unwrap()]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unreachable"));
 }

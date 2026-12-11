@@ -13,6 +13,7 @@ impl Guest for Plugin {
     }
 
     fn run(sample: u16) -> Result<u32, ()> {
+        let _ = Self::probe_direct();
         sunder::demo::storage::record_sample(sample)
     }
 }

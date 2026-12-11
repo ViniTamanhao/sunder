@@ -1,64 +1,185 @@
-use std::{env, process::ExitCode};
-use sunder::{
-    composition::{Composition, Scenario},
-    runtime::{Outcome, execute},
+use serde::Serialize;
+use std::{
+    env,
+    path::{Path, PathBuf},
+    process::ExitCode,
 };
+use sunder::{
+    authority::{Authority, Graph, Witness},
+    composition::Composition,
+    manifest::{Binding, WRITE},
+    runtime::execute,
+};
+use wasmtime::{Result, bail, ensure, error::Context};
 
-const HELP: &str = "SUNDER — component authority experiment
+const HELP: &str = "Usage: sunder validate MANIFEST
+       sunder inspect [MANIFEST] [--component ID] [--format text|json]
+       sunder explain MANIFEST COMPONENT CAPABILITY
+       sunder run MANIFEST
+       sunder demo [--revoke-grant|--remove-binding]
+       sunder --help | --version";
 
-Usage: sunder <demo|inspect> [--revoke-grant|--remove-binding]
-       sunder --help
-       sunder --version";
+fn example(flag: Option<&str>) -> Result<PathBuf> {
+    let name = match flag {
+        None => "storage-demo",
+        Some("--revoke-grant") => "revoked-grant",
+        Some("--remove-binding") => "missing-binding",
+        Some(other) => bail!("unknown option {other}"),
+    };
+    Ok(Path::new("examples").join(name).join("sunder.toml"))
+}
 
-fn run(args: &[String]) -> wasmtime::Result<()> {
-    match args {
-        [flag] if flag == "--help" || flag == "-h" => println!("{HELP}"),
-        [flag] if flag == "--version" || flag == "-V" => {
-            println!("sunder {}", env!("CARGO_PKG_VERSION"))
+#[derive(Serialize)]
+struct Inspection<'a> {
+    schema_version: u32,
+    composition: &'a str,
+    components: Vec<Authority<'a>>,
+    bindings: Vec<&'a Binding>,
+}
+
+fn witness(w: &Witness<'_>) {
+    for b in &w.bindings {
+        println!(
+            "  {} --[{} -> {}]--> {}",
+            b.consumer, b.import, b.export, b.provider
+        );
+    }
+    println!("  {} --[direct grant]--> {}", w.holder, w.capability);
+}
+
+fn inspect(args: &[&str]) -> Result<()> {
+    let (path, mut options) = match args {
+        [flag @ ("--revoke-grant" | "--remove-binding")] => (example(Some(flag))?, &[][..]),
+        [path, rest @ ..] if !path.starts_with('-') => (PathBuf::from(path), rest),
+        _ => (example(None)?, args),
+    };
+    let mut component = None;
+    let mut format = None;
+    while let [key, value, rest @ ..] = options {
+        match *key {
+            "--component" if component.is_none() => component = Some(*value),
+            "--format" if format.is_none() && matches!(*value, "json" | "text") => {
+                format = Some(*value)
+            }
+            _ => bail!("invalid or duplicate option {key} {value}"),
         }
-        [cmd, options @ ..] if cmd == "inspect" || cmd == "demo" => {
-            let scenario = match options {
-                [] => Scenario::Approved,
-                [flag] if flag == "--revoke-grant" => Scenario::Revoked,
-                [flag] if flag == "--remove-binding" => Scenario::Unbound,
-                _ => wasmtime::bail!("invalid scenario\n{HELP}"),
-            };
-            let composition = Composition::demo(scenario);
-            if cmd == "inspect" {
-                println!("{composition}");
-            } else {
-                match execute(composition, 42)? {
-                    Outcome::MissingBinding => println!(
-                        "Initialized storage. Plugin linking denied: storage binding unavailable."
-                    ),
-                    Outcome::Completed { receipt, values } => {
-                        println!("Initialized storage and plugin in separate stores.");
-                        println!("Direct plugin write denied. Protected map unchanged.");
-                        match receipt {
-                            Some(receipt) => {
-                                println!(
-                                    "plugin -> storage.record-sample(42) -> protected-kv: authorized"
-                                );
-                                println!("Storage receipt: {receipt}. Protected map: {values:?}");
-                            }
-                            None => println!(
-                                "plugin -> storage.record-sample(42) -> protected-kv: denied\nProtected map: {values:?}"
-                            ),
-                        }
-                    }
+        options = rest;
+    }
+    ensure!(options.is_empty(), "missing option value");
+    let policy = Composition::load(path)?;
+    let graph = Graph::from_composition(&policy);
+    let components = match component {
+        Some(id) => vec![graph.authority(id)?],
+        None => graph
+            .components()
+            .map(|id| graph.authority(id))
+            .collect::<Result<_>>()?,
+    };
+    let report = Inspection {
+        schema_version: 1,
+        composition: policy.name(),
+        components,
+        bindings: policy
+            .bindings()
+            .iter()
+            .filter(|b| component.is_none_or(|id| id == b.consumer || id == b.provider))
+            .collect(),
+    };
+    if format == Some("json") {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        println!("Composition: {}", report.composition);
+        for b in report.bindings {
+            println!(
+                "Binding: {} [{}] -> {} [{}]",
+                b.consumer, b.import, b.provider, b.export
+            );
+        }
+        for a in report.components {
+            println!("Component: {}", a.component);
+            println!(
+                "Direct grants: {}",
+                if a.direct_grants.is_empty() {
+                    "none".into()
+                } else {
+                    a.direct_grants.join(", ")
                 }
+            );
+            if a.potential_indirect.is_empty() {
+                println!("Potential indirect authority: none");
+            }
+            for w in a.potential_indirect {
+                println!("Potential indirect authority: {}", w.capability);
+                witness(&w);
             }
         }
-        _ => wasmtime::bail!("{HELP}"),
+    }
+    Ok(())
+}
+
+fn run_manifest(path: &Path) -> Result<()> {
+    let result = execute(Composition::load(path)?, 42)?;
+    for (caller, provider) in result.observations.calls {
+        println!("Call: {caller} -> {provider}.record-sample");
+    }
+    for (caller, allowed) in result.observations.attempts {
+        println!(
+            "Protected write by {caller}: {}",
+            if allowed { "authorized" } else { "denied" }
+        );
+    }
+    println!(
+        "Guest result: {}",
+        result
+            .receipt
+            .map_or_else(|| "error".into(), |n| n.to_string())
+    );
+    println!("Protected map: {:?}", result.observations.values);
+    Ok(())
+}
+
+fn run(args: &[&str]) -> Result<()> {
+    match args {
+        ["--help" | "-h"] => println!("{HELP}"),
+        ["--version" | "-V"] => println!("sunder {}", env!("CARGO_PKG_VERSION")),
+        ["validate", path] => println!("Validated {}", Composition::load(path)?.name()),
+        ["inspect", rest @ ..] => inspect(rest)?,
+        ["run", path] => run_manifest(Path::new(path))?,
+        ["demo", flags @ ..] if flags.len() <= 1 => {
+            run_manifest(&example(flags.first().copied())?)?
+        }
+        ["explain", path, id, cap] => {
+            let policy = Composition::load(path)?;
+            let a = Graph::from_composition(&policy).authority(id)?;
+            ensure!(*cap == WRITE, "unknown capability {cap}");
+            let direct = a.direct_grants.iter().any(|c| c == cap);
+            let indirect = a.potential_indirect.iter().find(|w| w.capability == *cap);
+            println!(
+                "Component: {id}\nCapability: {cap}\nDirect grant: {direct}\nPotential indirect authority: {}",
+                indirect.is_some()
+            );
+            if let Some(w) = indirect {
+                witness(w);
+            }
+            if !direct && indirect.is_none() {
+                println!("Unreachable");
+            }
+        }
+        _ => bail!("{HELP}"),
     }
     Ok(())
 }
 
 fn main() -> ExitCode {
-    match run(&env::args().skip(1).collect::<Vec<_>>()) {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    let args: Result<Vec<_>> = args
+        .iter()
+        .map(|s| s.to_str().context("arguments must be UTF-8"))
+        .collect();
+    match args.and_then(|a| run(&a)) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("sunder: {error:#}");
+        Err(e) => {
+            eprintln!("sunder: {e:#}");
             ExitCode::FAILURE
         }
     }

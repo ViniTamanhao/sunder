@@ -1,66 +1,56 @@
-use std::{fmt, path::PathBuf};
+//! The only constructor validates all declarations and retains the prepared instances.
+use crate::{
+    manifest::{Binding, Entry, Manifest},
+    runtime::{Prepared, prepare},
+};
+use std::{collections::BTreeMap, fs, path::Path};
+use wasmtime::{Engine, Result, error::Context};
 
-pub const PLUGIN: &str = "plugin";
-pub const STORAGE: &str = "storage";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Scenario {
-    Approved,
-    Revoked,
-    Unbound,
-}
-
-/// Each field describes one specific edge in the fixed v0.1 experiment.
-#[derive(Clone, Debug)]
 pub struct Composition {
-    pub plugin: PathBuf,
-    pub storage: PathBuf,
-    pub plugin_calls_storage: bool,
-    pub storage_can_write: bool,
+    pub(crate) manifest: Manifest,
+    pub(crate) prepared: BTreeMap<String, Prepared>,
+    pub(crate) order: Vec<String>,
 }
 
 impl Composition {
-    pub fn demo(scenario: Scenario) -> Self {
-        let dir = PathBuf::from("target/wasm32-wasip2/release");
-        Self {
-            plugin: dir.join("sunder_plugin.wasm"),
-            storage: dir.join("sunder_storage.wasm"),
-            plugin_calls_storage: scenario != Scenario::Unbound,
-            storage_can_write: scenario != Scenario::Revoked,
+    pub fn load(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref();
+        Self::load_inner(path).with_context(|| format!("manifest {}", path.display()))
+    }
+
+    fn load_inner(path: &Path) -> Result<Self> {
+        let manifest = Manifest::parse(
+            &fs::read_to_string(path)?,
+            path.parent().unwrap_or(Path::new(".")),
+        )?;
+        let order = manifest.provider_order()?;
+        let engine = Engine::default();
+        let mut prepared = BTreeMap::new();
+        for (id, decl) in &manifest.components {
+            let checked = prepare(&engine, id, &decl.artifact, &manifest)
+                .with_context(|| format!("component {id} artifact {}", decl.artifact.display()))?;
+            prepared.insert(id.clone(), checked);
         }
+        Ok(Self {
+            manifest,
+            prepared,
+            order,
+        })
     }
 
-    pub fn can_write(&self, identity: &str) -> bool {
-        identity == STORAGE && self.storage_can_write
+    pub fn name(&self) -> &str {
+        &self.manifest.name
     }
-
-    pub fn indirect_path(&self) -> bool {
-        self.plugin_calls_storage && self.can_write(STORAGE)
+    pub fn bindings(&self) -> &[Binding] {
+        &self.manifest.bindings
     }
-}
-
-impl fmt::Display for Composition {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (identity, artifact) in [(PLUGIN, &self.plugin), (STORAGE, &self.storage)] {
-            writeln!(f, "{identity} ({})", artifact.display())?;
-            let grant = if self.can_write(identity) {
-                "protected-kv"
-            } else {
-                "none"
-            };
-            writeln!(f, "  Direct capabilities: {grant}")?;
-            let binding = if identity == PLUGIN && self.plugin_calls_storage {
-                "storage.record-sample"
-            } else {
-                "none"
-            };
-            writeln!(f, "  Service bindings: {binding}")?;
-        }
-        let path = if self.indirect_path() {
-            "plugin -> storage -> protected-kv (record-sample only)"
-        } else {
-            "none"
-        };
-        write!(f, "Potential indirect authority: {path}")
+    pub fn entrypoint(&self) -> Option<&Entry> {
+        self.manifest.entrypoint.as_ref()
+    }
+    pub fn grants(&self, id: &str) -> Option<&[String]> {
+        self.manifest
+            .components
+            .get(id)
+            .map(|c| c.capabilities.as_slice())
     }
 }

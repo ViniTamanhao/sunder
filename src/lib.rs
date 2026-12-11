@@ -1,4 +1,5 @@
-//! Fixed two-component feasibility experiment.
+//! Declarative component composition, conservative authority analysis and typed execution.
+pub mod authority;
 mod broker;
 pub mod composition;
 pub mod manifest;

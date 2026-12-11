@@ -1,22 +1,19 @@
-use crate::composition::Composition;
+use crate::{composition::Composition, manifest::WRITE};
 use std::collections::BTreeMap;
 
-#[derive(Default)]
-pub(crate) struct Resource {
+#[derive(Default, Debug)]
+pub struct Observations {
     pub values: BTreeMap<u32, u32>,
-    pub attempts: Vec<(&'static str, bool)>,
+    pub attempts: Vec<(String, bool)>,
+    pub calls: Vec<(String, String)>,
 }
 
-impl Resource {
-    pub fn put(
-        &mut self,
-        policy: &Composition,
-        caller: &'static str,
-        key: u32,
-        value: u32,
-    ) -> bool {
-        let allowed = policy.can_write(caller);
-        self.attempts.push((caller, allowed));
+impl Observations {
+    pub(crate) fn put(&mut self, policy: &Composition, caller: &str, key: u32, value: u32) -> bool {
+        let allowed = policy
+            .grants(caller)
+            .is_some_and(|grants| grants.iter().any(|cap| cap == WRITE));
+        self.attempts.push((caller.to_owned(), allowed));
         if allowed {
             self.values.insert(key, value);
         }
@@ -27,19 +24,16 @@ impl Resource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::composition::{PLUGIN, STORAGE, Scenario};
-
     #[test]
-    fn only_explicit_grantee_can_mutate_even_an_existing_key() {
-        let mut policy = Composition::demo(Scenario::Approved);
-        let mut resource = Resource::default();
-        assert!(resource.put(&policy, STORAGE, 7, 42));
-        for caller in [PLUGIN, "unknown"] {
-            assert!(!resource.put(&policy, caller, 7, 100));
-            assert_eq!(resource.values[&7], 42);
+    fn unauthorized_overwrite_preserves_existing_key() {
+        let policy = Composition::load("examples/storage-demo/sunder.toml").unwrap();
+        let mut state = Observations::default();
+        assert!(state.put(&policy, "storage", 7, 42));
+        for id in ["plugin", "unknown"] {
+            assert!(!state.put(&policy, id, 7, 99));
         }
-        policy.storage_can_write = false;
-        assert!(!resource.put(&policy, STORAGE, 7, 0));
-        assert_eq!(resource.values[&7], 42);
+        let revoked = Composition::load("examples/revoked-grant/sunder.toml").unwrap();
+        assert!(!state.put(&revoked, "storage", 7, 0));
+        assert_eq!(state.values[&7], 42);
     }
 }
