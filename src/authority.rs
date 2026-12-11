@@ -46,10 +46,14 @@ impl<'a> Graph<'a> {
         for edges in outgoing.values_mut() {
             edges.sort();
         }
-        Self {
-            grants: nodes.collect(),
-            outgoing,
-        }
+        let grants: BTreeMap<_, _> = nodes.collect();
+        debug_assert!(
+            bindings.iter().all(|b| {
+                grants.contains_key(b.consumer.as_str()) && grants.contains_key(b.provider.as_str())
+            }),
+            "invalid graph state: binding references undeclared component"
+        );
+        Self { grants, outgoing }
     }
 
     pub fn components(&self) -> impl Iterator<Item = &'a str> + '_ {
@@ -91,12 +95,17 @@ impl<'a> Graph<'a> {
         };
         expand(origin, &mut queue, &mut parents);
         while let Some(holder) = queue.pop_front() {
-            for capability in self.grants[holder] {
+            let grants = self.grants.get(holder).unwrap_or_else(|| {
+                panic!("invalid graph state: binding provider {holder:?} missing from nodes")
+            });
+            for capability in *grants {
                 let mut bindings = Vec::new();
                 let mut at = holder;
                 loop {
-                    let edge = parents[at];
-                    bindings.push(edge);
+                    let edge = parents.get(at).unwrap_or_else(|| {
+                        panic!("invalid graph state: missing BFS predecessor for {at:?}")
+                    });
+                    bindings.push(*edge);
                     at = &edge.consumer;
                     if at == origin {
                         break;

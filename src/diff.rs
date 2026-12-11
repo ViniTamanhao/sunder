@@ -86,7 +86,7 @@ pub struct Diff<'a> {
     classifications: BTreeSet<Classification>,
 }
 
-fn union<'a, V>(a: &BTreeMap<&'a str, V>, b: &BTreeMap<&'a str, V>) -> BTreeSet<&'a str> {
+fn union<K: Ord + Copy, V>(a: &BTreeMap<K, V>, b: &BTreeMap<K, V>) -> BTreeSet<K> {
     a.keys().chain(b.keys()).copied().collect()
 }
 
@@ -129,21 +129,8 @@ impl<'a> Diff<'a> {
                 },
             );
         }
-        // Schema 1 has exactly one service port per consumer. Compare the full
-        // edge, including both interface identities, at that logical port.
-        let ports = |c: &'a Contract| {
-            c.payload()
-                .bindings
-                .iter()
-                .map(|e| (e.consumer.as_str(), e))
-                .collect::<BTreeMap<_, _>>()
-        };
-        let (left, right) = (ports(old), ports(new));
-        for id in union(&left, &right) {
-            let (previous, candidate) = (left.get(id).copied(), right.get(id).copied());
-            if let Some(change) = binding_change(previous, candidate) {
-                diff.add(BindingOrPath, change);
-            }
+        for change in diff_bindings(&a.bindings, &b.bindings) {
+            diff.add(BindingOrPath, change);
         }
         let nodes = |c: &'a Contract| {
             c.payload()
@@ -236,8 +223,22 @@ impl<'a> Diff<'a> {
     }
 }
 
-// Both records address the same logical consumer port. Keeping this comparison
-// independent of registry validation also permits graph-level interface tests.
+// Key bindings by (consumer, import) so multiple imports on one consumer
+// cannot overwrite one another. Keeping edge comparison independent of
+// registry validation also permits graph-level interface tests.
+fn diff_bindings<'a>(old: &'a [Binding], new: &'a [Binding]) -> Vec<Change<'a>> {
+    let ports = |bs: &'a [Binding]| {
+        bs.iter()
+            .map(|e| ((e.consumer.as_str(), e.import.as_str()), e))
+            .collect::<BTreeMap<_, _>>()
+    };
+    let (left, right) = (ports(old), ports(new));
+    union(&left, &right)
+        .into_iter()
+        .filter_map(|port| binding_change(left.get(&port).copied(), right.get(&port).copied()))
+        .collect()
+}
+
 fn binding_change<'a>(
     previous: Option<&'a Binding>,
     candidate: Option<&'a Binding>,
@@ -339,10 +340,24 @@ impl Display for Diff<'_> {
                     writeln!(f)?;
                 }
                 Change::Binding {
+                    edit,
                     previous,
                     candidate,
-                    ..
-                } => writeln!(f, "Binding: {} => {}", edge(*previous), edge(*candidate))?,
+                } => writeln!(
+                    f,
+                    "Binding: {} => {} ({})",
+                    edge(*previous),
+                    edge(*candidate),
+                    match edit {
+                        BindingEdit::Added => "added",
+                        BindingEdit::Removed => "removed",
+                        BindingEdit::Retargeted => "retargeted",
+                        BindingEdit::InterfaceChanged => "interface changed",
+                        BindingEdit::RetargetedAndInterfaceChanged => {
+                            "retargeted and interface changed"
+                        }
+                    }
+                )?,
                 Change::Indirect {
                     component,
                     capability,
@@ -415,5 +430,50 @@ mod tests {
                 matches!(binding_change(Some(&old),Some(&new)),Some(Change::Binding{edit,..}) if edit==expected)
             );
         }
+    }
+
+    #[test]
+    fn multiple_imports_on_one_consumer_do_not_overwrite() {
+        let b = |import: &str, provider: &str, export: &str| Binding {
+            consumer: "client".into(),
+            import: import.into(),
+            provider: provider.into(),
+            export: export.into(),
+        };
+        let old = vec![
+            b("svc-a", "p1", "out-a"),
+            b("svc-b", "p2", "out-b"),
+            b("svc-c", "p3", "out-c"),
+        ];
+        let new = vec![
+            b("svc-a", "p1", "out-a2"),
+            b("svc-b", "p4", "out-b"),
+            b("svc-d", "p5", "out-d"),
+        ];
+        let changes = diff_bindings(&old, &new);
+        let summary: Vec<_> = changes
+            .iter()
+            .map(|c| match c {
+                Change::Binding {
+                    edit,
+                    previous,
+                    candidate,
+                } => (
+                    edit,
+                    previous.map(|e| e.import.as_str()),
+                    candidate.map(|e| e.import.as_str()),
+                ),
+                _ => unreachable!(),
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                (&BindingEdit::InterfaceChanged, Some("svc-a"), Some("svc-a")),
+                (&BindingEdit::Retargeted, Some("svc-b"), Some("svc-b")),
+                (&BindingEdit::Removed, Some("svc-c"), None),
+                (&BindingEdit::Added, None, Some("svc-d")),
+            ]
+        );
     }
 }
