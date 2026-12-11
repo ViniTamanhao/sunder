@@ -40,6 +40,15 @@ fn machine_and_human_queries() {
         (vec!["run", path], "relay -> storage.record-sample"),
         (vec!["demo"], "{7: 100042}"),
         (vec!["demo", "--revoke-grant"], "Protected map: {}"),
+        (vec!["inspect", "--help"], "Usage:"),
+        (
+            vec!["inspect", "--revoke-grant", "--format", "json"],
+            "\"composition\": \"revoked-grant\"",
+        ),
+        (
+            vec!["inspect", "--revoke-grant", "--component", "storage"],
+            "Component: storage",
+        ),
     ] {
         let out = cli(&args);
         assert!(out.status.success());
@@ -65,6 +74,40 @@ fn machine_and_human_queries() {
             "missing required binding",
         ),
         (vec!["invalid"], "Usage"),
+        (
+            vec!["inspect", "--revoke-grant", "--remove-binding"],
+            "cannot combine",
+        ),
+        (
+            vec!["inspect", path, "--revoke-grant"],
+            "cannot be combined with a manifest path",
+        ),
+        (
+            vec!["inspect", path, "--component", "--format", "json"],
+            "missing value for --component",
+        ),
+        (
+            vec!["inspect", path, "--format", "json", "--format", "text"],
+            "duplicate option --format",
+        ),
+        (
+            vec!["inspect", "nonexistent.toml", "--format", "yaml"],
+            "unknown inspect format yaml",
+        ),
+        (
+            vec![
+                "diff",
+                "missing-a.lock",
+                "missing-b.lock",
+                "--format",
+                "yaml",
+            ],
+            "unknown diff format yaml",
+        ),
+        (
+            vec!["explain", "nonexistent.toml", "plugin", "other"],
+            "unknown capability other",
+        ),
     ] {
         let out = cli(&args);
         assert!(!out.status.success());

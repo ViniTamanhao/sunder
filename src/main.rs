@@ -56,24 +56,41 @@ fn witness(w: &Witness<'_>) {
 }
 
 fn inspect(args: &[&str]) -> Result<()> {
-    let (path, mut options) = match args {
-        [flag @ ("--revoke-grant" | "--remove-binding")] => (example(Some(flag))?, &[][..]),
-        [path, rest @ ..] if !path.starts_with('-') => (PathBuf::from(path), rest),
-        _ => (example(None)?, args),
-    };
-    let mut component = None;
-    let mut format = None;
-    while let [key, value, rest @ ..] = options {
-        match *key {
-            "--component" if component.is_none() => component = Some(*value),
-            "--format" if format.is_none() && matches!(*value, "json" | "text") => {
-                format = Some(*value)
-            }
-            _ => bail!("invalid or duplicate option {key} {value}"),
-        }
-        options = rest;
+    if matches!(args, ["--help" | "-h"]) {
+        println!("{HELP}");
+        return Ok(());
     }
-    ensure!(options.is_empty(), "missing option value");
+    let (manifest, opt_args) = match args {
+        [path, rest @ ..] if !path.starts_with('-') => (Some(PathBuf::from(path)), rest),
+        _ => (None, args),
+    };
+    let options = parse_options(
+        opt_args,
+        &["--revoke-grant", "--remove-binding"],
+        &["--component", "--format"],
+    )?;
+    let revoke = options.contains_key("--revoke-grant");
+    let remove = options.contains_key("--remove-binding");
+    ensure!(
+        !(revoke && remove),
+        "cannot combine --revoke-grant and --remove-binding"
+    );
+    ensure!(
+        manifest.is_none() || !(revoke || remove),
+        "scenario flags cannot be combined with a manifest path"
+    );
+    let format = options.get("--format").copied().unwrap_or("text");
+    ensure!(
+        matches!(format, "text" | "json"),
+        "unknown inspect format {format}"
+    );
+    let component = options.get("--component").copied();
+    let path = match manifest {
+        Some(path) => path,
+        None if revoke => example(Some("--revoke-grant"))?,
+        None if remove => example(Some("--remove-binding"))?,
+        None => example(None)?,
+    };
     let policy = Composition::load(path)?;
     let graph = Graph::from_composition(&policy);
     let components = match component {
@@ -93,7 +110,7 @@ fn inspect(args: &[&str]) -> Result<()> {
             .filter(|b| component.is_none_or(|id| id == b.consumer || id == b.provider))
             .collect(),
     };
-    if format == Some("json") {
+    if format == "json" {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
         println!("Composition: {}", report.composition);
@@ -234,13 +251,17 @@ fn run(args: &[&str]) -> Result<ExitCode> {
             let options = parse_options(options, &["--check"], &["--format"])?;
             let check = options.contains_key("--check");
             let format = options.get("--format").copied().unwrap_or("text");
+            ensure!(
+                matches!(format, "text" | "json"),
+                "unknown diff format {format}"
+            );
             let previous = Contract::read(Path::new(previous))?;
             let candidate = Contract::read(Path::new(candidate))?;
             let diff = Diff::compare(&previous, &candidate);
-            match format {
-                "json" => println!("{}", serde_json::to_string_pretty(&diff)?),
-                "text" => print!("{diff}"),
-                _ => bail!("unknown diff format {format}"),
+            if format == "json" {
+                println!("{}", serde_json::to_string_pretty(&diff)?);
+            } else {
+                print!("{diff}");
             }
             if check && !diff.changes.is_empty() {
                 return Ok(ExitCode::from(2));
@@ -250,9 +271,9 @@ fn run(args: &[&str]) -> Result<ExitCode> {
             run_manifest(&example(flags.first().copied())?)?
         }
         ["explain", path, id, cap] => {
+            ensure!(*cap == WRITE, "unknown capability {cap}");
             let policy = Composition::load(path)?;
             let a = Graph::from_composition(&policy).authority(id)?;
-            ensure!(*cap == WRITE, "unknown capability {cap}");
             let direct = a.direct_grants.iter().any(|c| c == cap);
             let indirect = a.potential_indirect.iter().find(|w| w.capability == *cap);
             println!(

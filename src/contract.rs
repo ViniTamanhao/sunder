@@ -11,6 +11,7 @@ use std::{
     collections::BTreeMap,
     fs,
     io::Write,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
 };
 use wasmtime::{Result, ensure, error::Context};
@@ -113,6 +114,32 @@ impl Payload {
     }
 }
 
+fn process_umask() -> u32 {
+    fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|status| {
+            status
+                .lines()
+                .find_map(|line| line.strip_prefix("Umask:"))
+                .and_then(|val| u32::from_str_radix(val.trim(), 8).ok())
+        })
+        .unwrap_or(0o022)
+}
+
+fn new_lockfile_mode(umask: u32) -> u32 {
+    0o644 & !umask
+}
+
+fn lockfile_mode(path: &Path, force: bool) -> u32 {
+    if force
+        && let Ok(meta) = fs::symlink_metadata(path)
+        && meta.file_type().is_file()
+    {
+        return meta.permissions().mode() & 0o777;
+    }
+    new_lockfile_mode(process_umask())
+}
+
 impl Contract {
     pub fn from_composition(policy: &Composition) -> Result<Self> {
         let components = policy
@@ -182,6 +209,8 @@ impl Contract {
             .unwrap_or(Path::new("."));
         let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
         tmp.write_all(&bytes)?;
+        tmp.as_file()
+            .set_permissions(fs::Permissions::from_mode(lockfile_mode(path, force)))?;
         tmp.as_file().sync_all()?;
         if force {
             tmp.persist(path)?;
@@ -363,5 +392,27 @@ mod tests {
             serde_json::to_vec(&reversed).unwrap()
         );
         assert_eq!(ordered.identity().unwrap(), reversed.identity().unwrap());
+    }
+    #[test]
+    fn lockfile_permissions_respect_umask_and_preserve_existing_mode() {
+        assert_eq!(new_lockfile_mode(0o022), 0o644);
+        assert_eq!(new_lockfile_mode(0o000), 0o644);
+        assert_eq!(new_lockfile_mode(0o027), 0o640);
+        assert_eq!(new_lockfile_mode(0o077), 0o600);
+        let lock = Contract::parse(GOLD.as_bytes()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sunder.lock");
+        lock.write(&path, false).unwrap();
+        let expected_new = new_lockfile_mode(process_umask());
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            expected_new
+        );
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        lock.write(&path, true).unwrap();
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
     }
 }
