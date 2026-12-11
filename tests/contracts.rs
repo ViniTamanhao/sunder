@@ -409,3 +409,31 @@ fn unreadable_artifact_is_a_closed_failure() {
             .contains("reading artifact")
     );
 }
+
+#[test]
+fn locked_run_of_inspection_only_composition_fails_before_initialization() {
+    let p = Project::new();
+    fs::write(
+        p.0.path().join("start.wasm"),
+        wat::parse_str(
+            "(component (core module $m (func $f unreachable) (start $f)) (core instance (instantiate $m)))",
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    p.manifest(
+        "schema-version = 1\nname = 'inspect-only'\n[components.aaa]\nartifact = 'start.wasm'\n",
+    );
+    p.cli(&["lock", "sunder.toml"], 0);
+    p.cli(&["verify", "sunder.toml"], 0);
+    let out = Command::new(env!("CARGO_BIN_EXE_sunder"))
+        .current_dir(p.0.path())
+        .args(["run", "sunder.toml", "--locked"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Verified sha256:"));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("run requires an entrypoint"), "{stderr}");
+    assert!(!stderr.contains("initializing aaa"), "{stderr}");
+}

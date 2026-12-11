@@ -312,3 +312,149 @@ fn verified_execution_retains_exact_compatible_provider() {
         BTreeMap::from([(8, 200042)])
     );
 }
+
+#[test]
+fn initialization_order_and_capability_mediation() {
+    // Component that calls protected-kv.put(key, val) in its core start function,
+    // and optionally exports sunder:demo/storage@0.1.0 (which writes key+10, val+sample).
+    let init_put = |key: u32, val: u32, export_storage: bool| {
+        let storage_export = if export_storage {
+            r#"
+  (func $record (param "sample" u16) (result (result u32))
+    (canon lift (core func $i "record") (memory $mem)))
+  (instance $service (export "record-sample" (func $record)))
+  (export "sunder:demo/storage@0.1.0" (instance $service))"#
+        } else {
+            ""
+        };
+        wat::parse_str(format!(
+            r#"(component
+  (import "sunder:demo/protected-kv@0.1.0" (instance $kv
+    (type $err (enum "permission-denied"))
+    (export "error-code" (type $err_t (eq $err)))
+    (export "put" (func (param "key" u32) (param "value" u32) (result (result (error $err_t)))))))
+  (alias export $kv "put" (func $put))
+  (core module $mem_mod
+    (memory (export "memory") 1))
+  (core instance $mem_inst (instantiate $mem_mod))
+  (alias core export $mem_inst "memory" (core memory $mem))
+  (core func $put_core (canon lower (func $put) (memory $mem)))
+  (core module $m
+    (import "env" "memory" (memory 1))
+    (import "env" "put" (func $put (param i32 i32 i32)))
+    (func $init
+      (call $put (i32.const {key}) (i32.const {val}) (i32.const 0)))
+    (start $init)
+    (func (export "record") (param $sample i32) (result i32)
+      (call $put
+        (i32.const {svc_key})
+        (i32.add (i32.const {val}) (local.get $sample))
+        (i32.const 0))
+      (i32.store8 (i32.const 16) (i32.const 0))
+      (i32.store (i32.const 20) (i32.add (i32.const {val}) (local.get $sample)))
+      (i32.const 16)))
+  (core instance $env
+    (export "memory" (memory $mem))
+    (export "put" (func $put_core)))
+  (core instance $i (instantiate $m (with "env" (instance $env))))
+  {storage_export}
+)"#,
+            svc_key = key + 10
+        ))
+        .unwrap()
+    };
+
+    // Component that calls storage.record-sample(5) during start and exports run.
+    let init_caller = wat::parse_str(
+        r#"(component
+  (import "sunder:demo/storage@0.1.0" (instance $svc
+    (export "record-sample" (func (param "sample" u16) (result (result u32))))))
+  (alias export $svc "record-sample" (func $rec))
+  (core module $mem_mod
+    (memory (export "memory") 1))
+  (core instance $mem_inst (instantiate $mem_mod))
+  (alias core export $mem_inst "memory" (core memory $mem))
+  (core func $rec_core (canon lower (func $rec) (memory $mem)))
+  (core module $m
+    (import "env" "memory" (memory 1))
+    (import "env" "rec" (func $rec (param i32 i32)))
+    (func $init
+      (call $rec (i32.const 5) (i32.const 0)))
+    (start $init)
+    (func (export "run") (param $sample i32) (result i32)
+      (i32.store8 (i32.const 16) (i32.const 0))
+      (i32.store (i32.const 20) (local.get $sample))
+      (i32.const 16)))
+  (core instance $env
+    (export "memory" (memory $mem))
+    (export "rec" (func $rec_core)))
+  (core instance $i (instantiate $m (with "env" (instance $env))))
+  (func $run (param "sample" u16) (result (result u32))
+    (canon lift (core func $i "run") (memory $mem)))
+  (export "run" (func $run))
+)"#,
+    )
+    .unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("aaa.wasm"), &init_caller).unwrap();
+    fs::write(dir.path().join("bbb.wasm"), init_put(2, 200, false)).unwrap();
+    fs::write(dir.path().join("ccc.wasm"), init_put(1, 100, true)).unwrap();
+    fs::write(dir.path().join("ddd.wasm"), init_put(4, 400, false)).unwrap();
+    let manifest = dir.path().join("sunder.toml");
+    fs::write(
+        &manifest,
+        r#"schema-version = 1
+name = "init-order"
+
+[entrypoint]
+component = "aaa"
+export = "run"
+
+[components.aaa]
+artifact = "aaa.wasm"
+
+[components.bbb]
+artifact = "bbb.wasm"
+
+[components.ccc]
+artifact = "ccc.wasm"
+capabilities = ["protected-kv"]
+
+[components.ddd]
+artifact = "ddd.wasm"
+capabilities = ["protected-kv"]
+
+[[bindings]]
+consumer = "aaa"
+import = "sunder:demo/storage@0.1.0"
+provider = "ccc"
+export = "sunder:demo/storage@0.1.0"
+"#,
+    )
+    .unwrap();
+
+    let policy = Composition::load(&manifest).unwrap();
+    let outcome = execute(policy, 42).unwrap();
+    assert_eq!(outcome.receipt, Some(42));
+    // Ascending roots [aaa, bbb, ccc, ddd] with aaa -> ccc must initialize:
+    // ccc (put 1=100 authorized), then aaa (calls ccc.record-sample(5) -> put 11=105 authorized),
+    // then bbb (put 2=200 denied), then ddd (put 4=400 authorized).
+    assert_eq!(
+        outcome.observations.calls,
+        vec![("aaa".into(), "ccc".into())]
+    );
+    assert_eq!(
+        outcome.observations.attempts,
+        vec![
+            ("ccc".into(), true),
+            ("ccc".into(), true),
+            ("bbb".into(), false),
+            ("ddd".into(), true),
+        ]
+    );
+    assert_eq!(
+        outcome.observations.values,
+        BTreeMap::from([(1, 100), (4, 400), (11, 105)])
+    );
+}
