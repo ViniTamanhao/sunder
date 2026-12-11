@@ -3,5 +3,6 @@ pub mod artifact;
 pub mod authority;
 mod broker;
 pub mod composition;
+pub mod contract;
 pub mod manifest;
 pub mod runtime;

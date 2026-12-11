@@ -1,0 +1,325 @@
+//! Strict, normalized offline records and the boundary from records to executable input.
+use crate::{
+    artifact::Digest,
+    authority::Graph,
+    composition::Composition,
+    manifest::{Binding, Declaration, Entry, Manifest},
+    runtime::{Outcome, execute},
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
+use wasmtime::{Result, ensure, error::Context};
+
+const DOMAIN: &[u8] = b"SUNDER/contract/1\0";
+const ADAPTER: &str = "sunder-scalar-v1";
+const ENGINE: &str = "51.0.1";
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Instance {
+    pub id: String,
+    pub artifact_digest: Digest,
+    pub grants: Vec<String>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Payload {
+    pub schema_version: u32,
+    pub canonicalization_version: u32,
+    pub manifest_schema_version: u32,
+    pub adapter: String,
+    pub wasmtime: String,
+    pub composition: String,
+    pub entrypoint: Option<Entry>,
+    pub components: Vec<Instance>,
+    pub bindings: Vec<Binding>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Envelope {
+    contract_id: Digest,
+    contract: Payload,
+}
+
+// Deserialize only through parse(), which checks declarations and self-identity.
+#[derive(Debug, Serialize)]
+#[serde(transparent)]
+pub struct Contract(Envelope);
+
+impl Payload {
+    fn identity(&self) -> Result<Digest> {
+        let mut bytes = DOMAIN.to_vec();
+        serde_json::to_writer(&mut bytes, self)?;
+        Ok(Digest::hash(&bytes))
+    }
+
+    fn normalize_and_validate(&mut self) -> Result<()> {
+        ensure!(
+            self.schema_version == 1 && self.canonicalization_version == 1,
+            "unsupported contract schema or canonicalization version"
+        );
+        ensure!(
+            self.adapter == ADAPTER,
+            "unsupported adapter semantics {}",
+            self.adapter
+        );
+        let version: Vec<_> = self.wasmtime.split('.').collect();
+        ensure!(
+            version.len() == 3
+                && version
+                    .iter()
+                    .all(|n| n.parse::<u32>().is_ok_and(|v| v.to_string() == *n)),
+            "invalid engine version"
+        );
+        self.components.sort_by(|a, b| a.id.cmp(&b.id));
+        self.bindings.sort();
+        let mut components = BTreeMap::new();
+        for instance in &mut self.components {
+            instance.grants.sort();
+            // Offline topology checks use the manifest rules and never resolve locators.
+            let decl = Declaration {
+                artifact: PathBuf::new(),
+                capabilities: instance.grants.clone(),
+            };
+            ensure!(
+                components.insert(instance.id.clone(), decl).is_none(),
+                "duplicate component {}",
+                instance.id
+            );
+        }
+        let declarations = Manifest {
+            schema_version: self.manifest_schema_version,
+            name: self.composition.clone(),
+            entrypoint: self.entrypoint.clone(),
+            components,
+            bindings: self.bindings.clone(),
+        };
+        declarations.validate_declarations()?;
+        declarations.provider_order()?;
+        Ok(())
+    }
+}
+
+impl Contract {
+    pub fn from_composition(policy: &Composition) -> Result<Self> {
+        let components = policy
+            .manifest
+            .components
+            .iter()
+            .map(|(id, decl)| {
+                Ok(Instance {
+                    id: id.clone(),
+                    artifact_digest: policy
+                        .artifact_digest(id)
+                        .context("missing prepared artifact")?
+                        .clone(),
+                    grants: decl.capabilities.clone(),
+                })
+            })
+            .collect::<Result<_>>()?;
+        let contract = Payload {
+            schema_version: 1,
+            canonicalization_version: 1,
+            manifest_schema_version: policy.manifest.schema_version,
+            adapter: ADAPTER.into(),
+            wasmtime: ENGINE.into(),
+            composition: policy.name().into(),
+            entrypoint: policy.entrypoint().cloned(),
+            components,
+            bindings: policy.bindings().to_vec(),
+        };
+        Ok(Self(Envelope {
+            contract_id: contract.identity()?,
+            contract,
+        }))
+    }
+
+    pub fn parse(bytes: &[u8]) -> Result<Self> {
+        // Derived struct visitors catch duplicate fields before any map can discard them.
+        let mut record: Envelope = serde_json::from_slice(bytes)?;
+        // Serde also admits positional arrays for structs and missing Option fields.
+        // Require the actual JSON shape of the schema at every level.
+        ensure!(
+            serde_json::from_slice::<serde_json::Value>(bytes)? == serde_json::to_value(&record)?,
+            "invalid contract object shape or missing field"
+        );
+        record.contract.normalize_and_validate()?;
+        let actual = record.contract.identity()?;
+        ensure!(
+            actual == record.contract_id,
+            "inconsistent contract identity: recorded {}, calculated {actual}",
+            record.contract_id
+        );
+        Ok(Self(record))
+    }
+    pub fn read(path: &Path) -> Result<Self> {
+        fs::read(path)
+            .map_err(wasmtime::Error::from)
+            .and_then(|bytes| Self::parse(&bytes))
+            .with_context(|| format!("lockfile {}", path.display()))
+    }
+    pub fn write(&self, path: &Path, force: bool) -> Result<()> {
+        let mut bytes = serde_json::to_vec_pretty(self)?;
+        bytes.push(b'\n');
+        Self::parse(&bytes)?;
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+        tmp.write_all(&bytes)?;
+        tmp.as_file().sync_all()?;
+        if force {
+            tmp.persist(path)?;
+        } else {
+            tmp.persist_noclobber(path)
+                .with_context(|| format!("creating {} without overwrite", path.display()))?;
+        }
+        fs::File::open(parent)?.sync_all()?;
+        Ok(())
+    }
+    pub fn id(&self) -> &Digest {
+        &self.0.contract_id
+    }
+    pub(crate) fn payload(&self) -> &Payload {
+        &self.0.contract
+    }
+    pub fn graph(&self) -> Graph<'_> {
+        Graph::new(
+            self.payload()
+                .components
+                .iter()
+                .map(|c| (c.id.as_str(), c.grants.as_slice())),
+            &self.payload().bindings,
+        )
+    }
+}
+
+pub struct Verified(Composition);
+
+impl Verified {
+    pub fn verify(path: &Path, expected: &Contract, pin: Option<&Digest>) -> Result<Self> {
+        if let Some(pin) = pin {
+            ensure!(
+                expected.id() == pin,
+                "contract pin mismatch: expected {pin}, actual {}",
+                expected.id()
+            );
+        }
+        ensure!(
+            expected.payload().wasmtime == ENGINE,
+            "incompatible execution profile: expected Wasmtime {}, host {ENGINE}",
+            expected.payload().wasmtime
+        );
+        let pins = expected
+            .payload()
+            .components
+            .iter()
+            .map(|c| (c.id.as_str(), &c.artifact_digest))
+            .collect();
+        let policy = Composition::load_inner(path, Some(&pins))?;
+        let actual = Contract::from_composition(&policy)?;
+        ensure!(
+            expected.payload() == actual.payload(),
+            "contract mismatch: expected {}, actual {}",
+            expected.id(),
+            actual.id()
+        );
+        Ok(Self(policy))
+    }
+    pub fn execute(self) -> Result<Outcome> {
+        execute(self.0, 42)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const GOLD: &str = include_str!("../tests/fixtures/single.lock");
+    #[test]
+    fn canonical_payload_and_id() {
+        let lock = Contract::parse(GOLD.as_bytes()).unwrap();
+        assert_eq!(
+            serde_json::to_vec(lock.payload()).unwrap(),
+            include_bytes!("../tests/fixtures/canonical.json")
+        );
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("empty.wasm"),
+            wat::parse_str("(component)").unwrap(),
+        )
+        .unwrap();
+        let path = dir.path().join("sunder.toml");
+        fs::write(
+            &path,
+            "schema-version=1\nname='single'\n[components.one]\nartifact='empty.wasm'",
+        )
+        .unwrap();
+        assert_eq!(
+            Contract::from_composition(&Composition::load(&path).unwrap())
+                .unwrap()
+                .id(),
+            lock.id()
+        );
+    }
+    #[test]
+    fn strict_json_and_declarations() {
+        for (original, replacement, message) in [
+            (
+                "\"schema_version\": 1",
+                "\"schema_version\": 1,\"schema_version\":1",
+                "duplicate field",
+            ),
+            (
+                "\"schema_version\": 1",
+                "\"unknown\":1,\"schema_version\":1",
+                "unknown field",
+            ),
+            (
+                "\"schema_version\": 1",
+                "\"schema_version\": 2",
+                "unsupported",
+            ),
+            (
+                "\"canonicalization_version\": 1",
+                "\"canonicalization_version\": 2",
+                "unsupported",
+            ),
+            ("\"entrypoint\": null,", "", "missing field"),
+            (
+                "null",
+                "{\"component\":\"absent\",\"export\":\"run\"}",
+                "unknown entrypoint",
+            ),
+            (
+                "\"grants\": []",
+                "\"grants\":[\"other\"]",
+                "unknown capability",
+            ),
+            (
+                "\"single\"",
+                "\"renamed\"",
+                "inconsistent contract identity",
+            ),
+            (
+                "\"bindings\": []",
+                "\"bindings\":[[\"one\",\"a\",\"one\",\"b\"]]",
+                "object shape",
+            ),
+            ("sha256:", "sha512:", "expected sha256"),
+        ] {
+            let bad = GOLD.replacen(original, replacement, 1);
+            assert!(
+                format!("{:#}", Contract::parse(bad.as_bytes()).unwrap_err()).contains(message),
+                "{bad}"
+            );
+        }
+    }
+}

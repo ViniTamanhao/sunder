@@ -35,7 +35,10 @@ impl<'a> Graph<'a> {
         )
     }
 
-    fn new(nodes: impl Iterator<Item = (&'a str, &'a [String])>, bindings: &'a [Binding]) -> Self {
+    pub(crate) fn new(
+        nodes: impl Iterator<Item = (&'a str, &'a [String])>,
+        bindings: &'a [Binding],
+    ) -> Self {
         let mut outgoing: BTreeMap<&str, Vec<_>> = BTreeMap::new();
         for b in bindings {
             outgoing.entry(&b.consumer).or_default().push(b);

@@ -13,7 +13,7 @@ pub const WRITE: &str = "protected-kv";
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub(crate) struct Manifest {
-    schema_version: u32,
+    pub(crate) schema_version: u32,
     pub name: String,
     pub components: BTreeMap<String, Declaration>,
     #[serde(default)]
@@ -38,7 +38,7 @@ pub struct Binding {
     pub export: String,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Entry {
     pub component: String,
@@ -55,28 +55,36 @@ fn identifier(id: &str) -> bool {
 impl Manifest {
     pub(crate) fn parse(input: &str, directory: &Path) -> Result<Self> {
         let mut model: Self = toml::from_str(input)?;
-        ensure!(
-            model.schema_version == 1,
-            "unsupported schema-version {}",
-            model.schema_version
-        );
-        ensure!(
-            identifier(&model.name),
-            "invalid composition name {:?}",
-            model.name
-        );
-        ensure!(
-            !model.components.is_empty(),
-            "composition requires components"
-        );
+        model.bindings.sort();
+        model.validate_declarations()?;
         for (id, decl) in &mut model.components {
-            ensure!(identifier(id), "invalid component identity {id:?}");
             let path = decl.artifact.to_string_lossy();
             ensure!(
                 !path.is_empty() && !path.contains("://"),
                 "{id}: expected local artifact path, got {path:?}"
             );
             decl.artifact = directory.join(&decl.artifact);
+        }
+        Ok(model)
+    }
+
+    pub(crate) fn validate_declarations(&self) -> Result<()> {
+        ensure!(
+            self.schema_version == 1,
+            "unsupported schema-version {}",
+            self.schema_version
+        );
+        ensure!(
+            identifier(&self.name),
+            "invalid composition name {:?}",
+            self.name
+        );
+        ensure!(
+            !self.components.is_empty(),
+            "composition requires components"
+        );
+        for (id, decl) in &self.components {
+            ensure!(identifier(id), "invalid component identity {id:?}");
             for cap in &decl.capabilities {
                 ensure!(cap == WRITE, "{id}: unknown capability {cap}");
             }
@@ -85,9 +93,9 @@ impl Manifest {
                 "{id}: duplicate {WRITE} grant"
             );
         }
-        if let Some(entry) = &model.entrypoint {
+        if let Some(entry) = &self.entrypoint {
             ensure!(
-                model.components.contains_key(&entry.component),
+                self.components.contains_key(&entry.component),
                 "unknown entrypoint component {}",
                 entry.component
             );
@@ -98,12 +106,11 @@ impl Manifest {
                 entry.export
             );
         }
-        model.bindings.sort();
         let mut ports = BTreeSet::new();
-        for b in &model.bindings {
+        for b in &self.bindings {
             for id in [&b.consumer, &b.provider] {
                 ensure!(
-                    model.components.contains_key(id),
+                    self.components.contains_key(id),
                     "binding {b:?}: unknown component {id}"
                 );
             }
@@ -116,7 +123,7 @@ impl Manifest {
                 "duplicate or conflicting binding {b:?}"
             );
         }
-        Ok(model)
+        Ok(())
     }
 
     /// Remove providers before their consumers. Unresolved nodes imply a cycle.

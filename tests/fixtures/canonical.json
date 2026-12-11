@@ -1,0 +1,1 @@
+{"schema_version":1,"canonicalization_version":1,"manifest_schema_version":1,"adapter":"sunder-scalar-v1","wasmtime":"51.0.1","composition":"single","entrypoint":null,"components":[{"id":"one","artifact_digest":"sha256:24eaf3439a60c96764c4f2c92a0a81b52bd4fe5d5b91f090184a0f6486b1bf29","grants":[]}],"bindings":[]}
