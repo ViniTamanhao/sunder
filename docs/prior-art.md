@@ -1,0 +1,23 @@
+# Prior art and technical investigation
+
+Investigated on 2026-12-11. The SUNDER observations use Rust 1.100.1, Wasmtime 51.0.1, wit-bindgen 0.57.1 and wasm32-wasip2. Spin findings are a documentation comparison against v4 and manifest format 2. The local environment had no Spin CLI, so no comparative runtime measurement was made.
+
+## What the implementation reuses
+
+**Wasmtime.** Its component compiler validates and compiles the bytes. A linker resolves imports and checks compatibility; generated bindings call typed exports. Each store owns instance state and holds embedding-defined data. These primitives supply the execution boundary and a natural place for caller identity. Online API pages tracked a development version during investigation. Compatibility was checked against the downloaded 51.0.1 crate source and by compiling and exercising both worlds, including failed linking and nested traps. [Embedding guide](https://docs.wasmtime.dev/) · [Component API](https://docs.wasmtime.dev/api/wasmtime/component/) · [Linker](https://docs.wasmtime.dev/api/wasmtime/component/struct.Linker.html) · [Store](https://docs.wasmtime.dev/api/wasmtime/struct.Store.html) · [Wasmtime source](https://github.com/bytecodealliance/wasmtime)
+
+**Component Model.** Interfaces describe typed operations. Worlds assemble required imports and provided exports. The canonical ABI and generated bindings carry the sample, receipt and results between languages and instances. The Rust target emits components directly. SUNDER supplies the binding choice and forwards the call between stores. WIT alone makes no promise about which host operations an implementation will perform. [Component Model guide](https://component-model.bytecodealliance.org/) · [Worlds](https://component-model.bytecodealliance.org/design/worlds.html) · [Rust guest workflow](https://component-model.bytecodealliance.org/language-support/building-a-simple-component/rust.html) · [Specification repository](https://github.com/WebAssembly/component-model)
+
+**WASI.** WASI already defines capability-oriented interfaces for host services. An embedding decides which imports and resources to supply. SUNDER uses the Preview 2 compilation target and a custom application interface for the map. Removing all WASI definitions from consideration is practical for these small guests; a larger extension may require narrowly configured WASI services. [WASI](https://wasi.dev/) · [WASI security model](https://wasi.dev/security)
+
+## Spin v4
+
+Spin connects an imported WIT interface to a dependency that exports it. Applications can select local or packaged dependencies in the manifest. Spin's component configuration also restricts access to resources such as outbound destinations and key-value stores. These are substantive overlaps with both the execution prototype and the planned declarative composition work. [Spin applications and dependencies](https://spinframework.dev/v4/writing-apps) · [Manifest fields](https://spinframework.dev/v4/manifest-reference)
+
+Dependencies start without access to manifest-controlled permissions. The parent can pass selected configuration categories using inherit_configuration, grant all categories, or apply a default to all dependencies. Selecting key_value_stores passes the parent's configured stores for that category. The documentation specifies failure when a dependency attempts a restricted operation without permission. [Dependency permissions](https://spinframework.dev/v4/writing-apps#dependency-permissions)
+
+The SUNDER experiment assigns the write grant directly to storage while the caller lacks it. Spin's documented inheritance rule distributes parent configuration to dependencies; expressing this precise asymmetric grant using that rule alone would require the parent to have a permission to pass down. This observation concerns that configuration mechanism. Other Spin application layouts and custom interfaces need experimental comparison. [Spin dependency configuration](https://spinframework.dev/v4/writing-apps#dependency-permissions)
+
+## Differentiation still to test
+
+The candidate contribution is an explanation of potential authority paths tied to the same bindings and grants that an embedding enforces. A future contract could make a reviewed change reproducible. The feasibility demo validates one path only. It establishes neither a general static analysis nor a feature gap across the Spin ecosystem. A useful next comparison would present the same binding change to a developer using a Spin manifest and a SUNDER inspection, then check which authority changes each representation reveals.
