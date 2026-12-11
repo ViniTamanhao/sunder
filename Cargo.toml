@@ -10,8 +10,11 @@ edition = "2024"
 publish = false
 
 [dependencies]
-wasmtime = { version = "=51.0.1", default-features = false, features = ["std", "runtime", "cranelift", "component-model", "anyhow"] }
-anyhow = "1"
+wasmtime = { version = "=51.0.1", default-features = false, features = ["std", "runtime", "cranelift", "component-model"] }
 
 [profile.dev]
 debug = 0
+
+[dev-dependencies]
+wat = "1"
+tempfile = "3"
