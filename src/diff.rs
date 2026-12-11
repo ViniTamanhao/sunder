@@ -24,6 +24,16 @@ pub enum Classification {
     CompositionIdentity,
 }
 
+#[derive(Serialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BindingEdit {
+    Added,
+    Removed,
+    Retargeted,
+    InterfaceChanged,
+    RetargetedAndInterfaceChanged,
+}
+
 #[derive(Serialize, Debug)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Change<'a> {
@@ -37,6 +47,7 @@ pub enum Change<'a> {
         candidate: &'a Digest,
     },
     Binding {
+        edit: BindingEdit,
         previous: Option<&'a Binding>,
         candidate: Option<&'a Binding>,
     },
@@ -130,14 +141,8 @@ impl<'a> Diff<'a> {
         let (left, right) = (ports(old), ports(new));
         for id in union(&left, &right) {
             let (previous, candidate) = (left.get(id).copied(), right.get(id).copied());
-            if previous != candidate {
-                diff.add(
-                    BindingOrPath,
-                    Change::Binding {
-                        previous,
-                        candidate,
-                    },
-                );
+            if let Some(change) = binding_change(previous, candidate) {
+                diff.add(BindingOrPath, change);
             }
         }
         let nodes = |c: &'a Contract| {
@@ -231,6 +236,34 @@ impl<'a> Diff<'a> {
     }
 }
 
+// Both records address the same logical consumer port. Keeping this comparison
+// independent of registry validation also permits graph-level interface tests.
+fn binding_change<'a>(
+    previous: Option<&'a Binding>,
+    candidate: Option<&'a Binding>,
+) -> Option<Change<'a>> {
+    use BindingEdit::*;
+    let edit = match (previous, candidate) {
+        (Some(a), Some(b)) => match (
+            a.provider != b.provider,
+            a.import != b.import || a.export != b.export,
+        ) {
+            (true, true) => RetargetedAndInterfaceChanged,
+            (true, false) => Retargeted,
+            (false, true) => InterfaceChanged,
+            (false, false) => return None,
+        },
+        (Some(_), None) => Removed,
+        (None, Some(_)) => Added,
+        (None, None) => return None,
+    };
+    Some(Change::Binding {
+        edit,
+        previous,
+        candidate,
+    })
+}
+
 fn group(witnesses: Vec<Witness<'_>>) -> BTreeMap<&str, Vec<Witness<'_>>> {
     let mut groups = BTreeMap::new();
     for w in witnesses {
@@ -308,6 +341,7 @@ impl Display for Diff<'_> {
                 Change::Binding {
                     previous,
                     candidate,
+                    ..
                 } => writeln!(f, "Binding: {} => {}", edge(*previous), edge(*candidate))?,
                 Change::Indirect {
                     component,
@@ -346,5 +380,40 @@ impl Display for Diff<'_> {
             writeln!(f, "No semantic change")?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn changed_interfaces_at_the_same_logical_port() {
+        let old = Binding {
+            consumer: "client".into(),
+            import: "in".into(),
+            provider: "server".into(),
+            export: "out".into(),
+        };
+        for (import, provider, export, expected) in [
+            ("new-in", "server", "out", BindingEdit::InterfaceChanged),
+            ("in", "server", "new-out", BindingEdit::InterfaceChanged),
+            (
+                "in",
+                "other",
+                "new-out",
+                BindingEdit::RetargetedAndInterfaceChanged,
+            ),
+            ("in", "other", "out", BindingEdit::Retargeted),
+        ] {
+            let new = Binding {
+                import: import.into(),
+                provider: provider.into(),
+                export: export.into(),
+                ..old.clone()
+            };
+            assert!(
+                matches!(binding_change(Some(&old),Some(&new)),Some(Change::Binding{edit,..}) if edit==expected)
+            );
+        }
     }
 }
