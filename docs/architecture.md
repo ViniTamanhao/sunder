@@ -11,7 +11,7 @@ TOML -> strict declarations -> structural checks -> compiled artifacts + interfa
                                                                stores -> broker -> map
 ```
 
-The manifest module rejects invalid policy before compilation. Composition::load obtains provider-first order, reads local artifacts and calls the bounded adapter validator. Each prepared instance retains Wasmtime's InstancePre and the checked indices of callable exports. The graph borrows the declarations of this validated object. The only public execution path consumes the object. No execution path reopens a guest file.
+The manifest module rejects invalid policy before compilation. Composition::load obtains provider-first order, reads local artifacts and calls the bounded adapter validator. Each prepared instance retains Wasmtime's InstancePre and the checked indices of callable exports. The graph borrows the declarations of this validated object. Both execution modes ultimately consume this object. No execution path reopens a guest file.
 
 The host builds an empty linker per declaration. It uses generated WIT host implementations for the exact mediated imports. The storage adapter requires a single synchronous record-sample function. The validator checks the imported and exported shape, named parameter and Wasmtime tuple types before instantiation. instantiate_pre checks required imports against the typed host definitions. Extra standalone guest exports do not acquire any host binding.
 
@@ -20,3 +20,21 @@ Execution initializes every declared instance in provider-first order, including
 The broker checks the actual calling store's explicit grant before any map insertion. The CLI reports observed guest-to-guest calls and broker decisions grouped by category. The example plugin probes a direct write within run before invoking storage. The storage guest chooses key 7 and computes the receipt. The relay forwards the sample in guest code.
 
 [Interface and lifecycle decision](decisions/0002-declarative-composition.md) · [Graph semantics](authority-graph.md) · [Security boundary](security-model.md)
+
+## Contract boundary in v0.3
+
+```text
+TOML + local bytes → shared declaration checks → hash → compile and prelink
+                                                  ↑             ↓
+trusted JSON → strict parse → pin and profile → expected digests  Composition
+                                                               /    |    \
+                                                       inspect    record   payload equality
+                                                                              ↓
+                                                                          Verified
+                                                                              ↓ consume
+                                                                    stores and exact prelinks
+```
+
+The artifact module gives the prepared binary its SHA-256 identity. The contract module projects an immutable payload from the composition, normalizes offline records, verifies a trusted selection and publishes complete lockfiles. No pathname survives in the authoritative payload. The lock never becomes a runtime grant table. The verified wrapper owns the very composition that passed equality and calls the existing executor with the profile's sample. The unlocked development path also consumes a validated composition.
+
+Offline inspection and comparison reconstruct graph inputs from the validated JSON declarations. The diff module compares those graphs and the underlying records, including changes independent of reachability. [Contract specification](execution-contracts.md) · [Comparison](security-diffs.md)

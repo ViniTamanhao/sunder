@@ -1,6 +1,6 @@
 # Local development
 
-Use Linux, rustup, a native C toolchain/linker and initial access to the Rust distribution and Cargo registry. The workspace pins Rust 1.100.1. Its default member is the native host. Three independent cdylibs target wasm32-wasip2. Build the host and guests separately.
+Use Linux, rustup, a native C toolchain/linker and initial access to the Rust distribution and Cargo registry. The workspace pins Rust 1.100.1. Its default member is the native host. Four independent cdylibs target wasm32-wasip2. Build the host and guests separately.
 
 ```sh
 rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy --target wasm32-wasip2
@@ -26,3 +26,19 @@ The check script builds the real guest fixtures, checks formatting across the wo
 Missing fixture errors include the artifact path and build command. Resolve relative paths against the manifest's directory. Use explicit rustup run commands if an environment variable overrides the pinned toolchain. An unexpected import is a validation failure. Inspect the guest's generated world and dependencies before extending the host. The release guests use no_std, scalar WIT values and a guest allocator. Cold compilation of Cranelift takes time and memory. Limiting Cargo parallelism can help on small machines.
 
 [Verification script](../scripts/check.sh) · [CLI examples](cli.md) · [Architecture](architecture.md)
+
+## Reproduce the contract experiments
+
+Run scripts/check.sh with the pinned toolchain installed. This checks all four wasm32-wasip2 guests including storage-alt, the native release, CLI regressions and the release substitution experiment. Run scripts/review-example.sh alone to repeat the latter after a release build. It uses a temporary copy and leaves the source examples alone. For a specific authority-change scenario run the native tests directly.
+
+```sh
+rustup run 1.100.1 cargo test --locked --test contracts
+rustup run 1.100.1 cargo test --locked verified_execution_retains_exact_compatible_provider
+rustup run 1.100.1 cargo test --locked canonical_payload_and_id
+```
+
+To inspect a new build, generate a new lock beside examples/multi-hop/sunder.toml, verify it, then run with --locked. The committed documentation lock records the bytes of one measured build. Compiler or checkout differences may change guest output. Use copied byte-identical artifacts when testing relocation. The lifecycle regression uses two fresh directories and checks complete lockfile bytes.
+
+The golden test fixes the compact bytes with no trailing newline and their independently computed prefixed SHA-256 digest. Review any proposed change to that vector as a wire-format change. Keep the original version vector, assign an incompatible format a new version and document the encoding before adding its separate fixtures. [Worked calculation](execution-contracts.md)
+
+For isolated verification export a tracked snapshot into a new directory with no target, change into it, and run the same script with CARGO_TARGET_DIR set to its absolute target path. This exercises local relative manifest paths, actual guest compilation, cold native builds and the public commands. Registry caches and the pinned compiler can be shared.

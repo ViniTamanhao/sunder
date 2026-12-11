@@ -1,6 +1,6 @@
 # Composition schema 1
 
-A UTF-8 TOML document selects trusted local files and declares instance-level policy. The schema number is independent of the executable and WIT package versions. Only schema 1 is accepted. Unknown fields at every level, repeated TOML declarations and conflicting bindings are errors.
+A UTF-8 TOML document selects local files and declares instance-level policy. The schema number is independent of the executable and WIT package versions. Only schema 1 is accepted. Unknown fields at every level, repeated TOML declarations and conflicting bindings are errors.
 
 | Field | Meaning |
 | --- | --- |
@@ -17,6 +17,10 @@ Paths resolve against the directory of the supplied manifest path. Absolute path
 
 Binding endpoints must exist. Each consumer import gets exactly one provider. Both interface names must equal `sunder:demo/storage@0.1.0`; both sides must implement the registered signature. The mediated host import `sunder:demo/protected-kv@0.1.0` may be present without a grant. All other imports and unregistered exported interfaces fail validation. Additional standalone exports are private to the component unless selected by a supported adapter. The only entrypoint is a synchronous top-level `run(sample: u16) -> result<u32>`.
 
-The validator checks structure and cycles, reads and compiles each artifact, checks the selected export signatures and prepares its linker. Validation can succeed without an entrypoint. Instantiation and guest calls can subsequently trap. A prepared composition retains the compiled artifacts for that invocation. Each separate CLI invocation loads current bytes.
+The validator checks structure and cycles, reads and compiles each artifact, checks the selected export signatures and prepares its linker. Validation can succeed without an entrypoint. Instantiation and guest calls can subsequently trap. A prepared composition retains the compiled artifacts for that invocation. Each manifest-based invocation loads current artifact bytes.
 
 [Complete approved example](../examples/storage-demo/sunder.toml) · [Revoked grant](../examples/revoked-grant/sunder.toml) · [Intentionally unresolved import](../examples/missing-binding/sunder.toml) · [Multi-hop example](../examples/multi-hop/sunder.toml)
+
+## Contract projection
+
+Schema-version, composition name, instance IDs, exact resolved artifact bytes, capabilities, all four fields of every binding and the optional entrypoint affect identity. The host adds the versioned adapter and engine constraints. Artifact paths are resolution locators. Absolute and relative paths, symlinks, comments and declaration reordering produce the same contract when the resolved declarations and bytes agree. Omitting capabilities or bindings is equivalent to the empty declaration. An absent entrypoint becomes explicit null. An inspection-only composition can be recorded and verified, while run still requires an entrypoint. The adapter defines deterministic initialization across all components. [Contract format](execution-contracts.md)

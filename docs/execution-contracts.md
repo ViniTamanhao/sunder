@@ -1,0 +1,59 @@
+# Execution contracts · format 1
+
+An operator records a validated local composition, reviews its declarations and preserves the resulting JSON through a trusted channel. Generating a candidate requires all the component artifacts. Offline review needs only the records. A checked-in [multi-hop lock](examples/multi-hop.lock) records one actual build.
+
+## Wire format and identity
+
+The envelope has exactly two fields, `contract_id` and `contract`. All payload fields below are mandatory. No authoritative fields exist outside the payload. The envelope digest is a consistency check. Presentation, the source manifest, artifact locators, timestamps, host build path and inspection output contribute zero bytes.
+
+| Payload field in canonical order | Meaning |
+| --- | --- |
+| schema_version | JSON integer 1 |
+| canonicalization_version | JSON integer 1 |
+| manifest_schema_version | JSON integer 1 |
+| adapter | String `sunder-scalar-v1` |
+| wasmtime | Three dot-separated decimal u32 values with no leading zeros. Locked execution requires `51.0.1` |
+| composition | Manifest name |
+| entrypoint | JSON null for inspection-only compositions, otherwise an object ordered component, export |
+| components | Nonempty array of objects ordered id, artifact_digest, grants |
+| bindings | Array of objects ordered consumer, import, provider, export |
+
+Read directly into typed structs with unknown and duplicate fields rejected. Require JSON objects at struct positions and all fields even for null or empty values. Require valid endpoints, supported interfaces, unique consumer ports, unique instance IDs, valid grants, a valid entry declaration and an acyclic graph. Offline checks cannot establish an export exists in a particular binary. Preparation checks that separately. The reader rejects unsupported schema, adapter and identity semantics.
+
+Canonical bytes are UTF-8 JSON with exactly the field order above, no BOM, no whitespace between tokens and no final newline. Integers use unsigned decimal. Strings are double-quoted. All admissible string contents are ASCII and require no escaping in canonical form. Names match `[a-z][a-z0-9-]*`. Interface and capability names come from the fixed adapter registry. Digests use `sha256:` followed by precisely 64 lowercase hex digits. Input JSON escapes are decoded before reserialization. Sort components by ID, grants by capability, and bindings lexicographically by (consumer, import, provider, export), ascending by ASCII bytes. Duplicates fail even if identical. Arrays with no elements serialize as `[]`. Manifest defaults are resolved before recording. Lockfiles explicitly encode every empty array and absent entrypoint.
+
+Compute SHA-256 over the concatenation of the 17 ASCII bytes of `SUNDER/contract/1`, one zero byte, and the canonical payload. Prefix the lowercase hex result with `sha256:`. Hashing the entire pretty file yields a different value. Whitespace, key order and equivalent declaration ordering in a valid input file are insignificant. This restricted encoding has its own version and golden vectors. It makes no JCS interoperability claim. [JSON](https://www.rfc-editor.org/rfc/rfc8259.html) · [JCS](https://www.rfc-editor.org/rfc/rfc8785.html)
+
+### Worked vector
+
+The empty component has the eight bytes `00 61 73 6d 0d 00 01 00`. Its SHA-256 is `24eaf3439a60c96764c4f2c92a0a81b52bd4fe5d5b91f090184a0f6486b1bf29`. One inspection-only instance named one in composition single produces these canonical bytes on a single line.
+
+```json
+{"schema_version":1,"canonicalization_version":1,"manifest_schema_version":1,"adapter":"sunder-scalar-v1","wasmtime":"51.0.1","composition":"single","entrypoint":null,"components":[{"id":"one","artifact_digest":"sha256:24eaf3439a60c96764c4f2c92a0a81b52bd4fe5d5b91f090184a0f6486b1bf29","grants":[]}],"bindings":[]}
+```
+
+An independent calculation from the repository root prints `f63046e163e534f28b32153da174d8ff0a14eed04f52ce92a0327dfb6c990522`.
+
+```sh
+(printf 'SUNDER/contract/1\000'; cat tests/fixtures/canonical.json) | sha256sum
+```
+
+The [complete envelope](../tests/fixtures/single.lock) and [canonical bytes](../tests/fixtures/canonical.json) are tested against a compiled empty component. An incompatible encoding needs a new format version.
+
+## Execution profile
+
+Schema 1 binds exact Wasmtime compatibility and adapter semantics. The adapter uses the pinned crate's default Engine with std, runtime, cranelift and component-model enabled and no default Cargo features. Start each invocation with a fresh empty numeric map. Each named instance has a distinct store. Initialize all instances, including disconnected ones. Visit roots in ascending component ID order, follow each consumer's sole provider chain to an initialized node or leaf, then initialize the uninitialized suffix in reverse. Guest initializers can have effects. This ordering rule is part of the adapter contract.
+
+Use the synchronous sunder:demo/storage@0.1.0 adapter with one record-sample operation. Dispatch to the selected provider store. The protected-kv@0.1.0 adapter checks the caller's explicit protected-kv grant before every put. Only scalar values cross the service boundary. Invoke the selected run export with sample 42 in locked mode. The host supplies no WASI context. Witness paths, host diagnostics and the unlocked library's caller-selected sample supply no execution authority.
+
+SUNDER 0.3.0 implements this profile. Its marketing version is informational. Any change to these semantics requires review and an incompatible adapter ID or schema where necessary. The engine version is an enforced constraint. A known adapter with another engine version can be compared offline. An unknown adapter cannot support a sound authority comparison. No field attests to the host executable, CPU, kernel, compiler or platform integrity.
+
+## Preparation, persistence and verification
+
+1. Resolve local TOML paths relative to the manifest. Read each declared artifact once per instance into owned bytes. SHA-256 covers the whole binary, including custom sections. Relocation and symlink names have no identity. Independently built artifacts may differ.
+2. In verification, parse the expected lock, check its self-identity, optional independent pin and execution profile. Reject unexpected instances. Compare each expected artifact digest with the owned bytes before compiling them.
+3. Compile those bytes with Component::from_binary. Check actual types and imports using the bounded registry and construct InstancePre. This stage never instantiates guests or accepts precompiled native input.
+4. Compare the entire normalized payload derived from the prepared composition. On success, Verified owns that composition. Its consuming execute method uses the retained preparations. A failure exits before guest initialization and leaves the expected contract alone.
+5. Generation uses the same validated composition, serializes and validates the complete candidate, then writes a unique temporary file in the destination directory. Sync the file, publish without clobber by default (atomic replacement with explicit --force), then sync the directory. Readers see a complete old or new record on a local Linux filesystem that supports these operations. Concurrent forced writers can replace one another. A directory sync failure after publication means crash durability is uncertain. Preserve trusted directory ownership and reviewed copies externally.
+
+The expected record belongs in reviewed version control or another trusted channel. A caller can pass an independently trusted digest through --expect-contract. Changes to both declarations and a recomputed local lock can pass self-consistency. A trusted prior pin rejects that replacement. Hashes establish neither authorship nor safe behavior. A malicious verifier can ignore every check.

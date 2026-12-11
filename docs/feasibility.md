@@ -33,3 +33,25 @@ The suite exercises six tests across broker, runtime and CLI. The normal demonst
 Verification on Linux used the pinned Rust 1.100.1 toolchain and Wasmtime 51.0.1. All three guest builds, host and guest Clippy with warnings denied, workspace formatting, 13 tests (3 library, 3 CLI, 7 execution integration) and the native release build passed. A separate checkout built from an empty target directory with cached Cargo dependencies. The installed toolchain supplied the Wasm target.
 
 **CONDITIONAL GO — proceed toward v0.3 with one contract experiment.** Start with the multi-hop fixture: review it, replace one provider while preserving its WIT shape, and specify how verification must reject the substitution before execution. Keep the current inspection format distinct from the future contract. A runnable comparative developer task would inform any decision to expand the runtime. [Runtime evidence](../tests/execution.rs) · [Comparative assessment](prior-art.md)
+
+## v0.3 · Verifying reviewed compositions
+
+| Question | Measured answer or remaining assumption |
+| --- | --- |
+| Stable artifact identity? | Known SHA-256 vectors pass. Two relocated projects with byte-identical guests produce identical complete lockfiles. Separate IDs can share one artifact digest. |
+| Deterministic contracts? | The independent golden payload hashes to the expected ID. Binding reorder, component reorder, object key order, TOML comments and relocation preserve identity. |
+| Coverage of current declarations? | The payload pins instance IDs and bytes, direct grants, both sides of each binding, entrypoint, composition identity, schema and profile. The profile fixes initialization order, store semantics, sample and broker behavior. |
+| Compatible substitution before guest execution? | The substitute passes validation and fails old-contract verification. A valid trapping initializer in the first instance distinguishes a later digest failure from a runtime trap. |
+| Validation-to-execution consistency? | After verification, replacing the selected path still executes the original provider. A new verification rejects the replacement. |
+| Direct authority? | The candidate plugin grant appears separately and permits its actual direct operation. Revoking the provider grant produces a separately runnable composition with an empty map. |
+| Indirect authority? | BFS explains expansions, reductions and changed reachable grant holders. Adding a downstream grant behind an existing holder keeps the shortest witness intact and reports the new holder. |
+| Binding changes with unchanged reachability? | Rebinding to a different granted instance preserves the capability and reports the changed edge and witness. |
+| Artifact change with unchanged graph? | The only change in the storage replacement report is the artifact. The approved candidate changes both receipt and written key. |
+| Offline comparison? | After removing the provider artifact, inspection and diff still succeed, including deterministic JSON. |
+| Trust assumptions? | Securely select the expected lock or independent ID. Trust the host, OS and Wasmtime. An internally consistent candidate with a new ID fails an independently pinned original ID. |
+| Credible differentiation? | The combined review and execution workflow works for this bounded embedding. Spin already documents artifact pinning and prepared verification. Comparable graph review tooling and developer benefit remain open. |
+| Suitable for hardening? | The verified boundary and real-guest regression suite provide a baseline for measuring exhaustion and containment under resource limits. |
+
+The full verification workflow passed in the development checkout and an isolated tracked-source export with an initially empty build target. Both used Rust 1.100.1 and Wasmtime 51.0.1. Workspace formatting, host Clippy with warnings denied, all four release guest Clippy builds for wasm32-wasip2, guest compilation, 24 tests, the native release build and its substitution smoke test succeeded. All four independently rebuilt guest files compared byte-for-byte equal between these two builds. The regenerated multi-hop lock matched the documentation record. This observation applies only to these builds. The 13 original tests also passed before implementation.
+
+**GO — Proceed toward v0.4.** Start with resource accounting for a complete locked invocation, including a guest initializer and synchronous calls across stores. Establish measurable per-run limits before broadening the adapter surface. The experiment supports further engineering within this threat model. Production readiness and end-user review effectiveness remain unestablished. [Transcripts and experiments](experiments.md) · [Prior art](prior-art.md)

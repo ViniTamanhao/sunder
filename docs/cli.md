@@ -26,3 +26,17 @@ A bare inspect selects storage-demo. The legacy inspect scenario flags select th
 Exit 0 means a command completed, including an unreachable query or a normal WIT error result. Revocation completes with two denied writes and an empty map. The host reports authorization from observed broker decisions separately from the guest result. Exit 1 covers argument errors, unknown query targets, invalid manifests/artifacts, missing entrypoints, initialization failures and traps. Diagnostics go to stderr.
 
 Schema 1 inspection JSON includes composition, components, bindings and schema_version. Each component has direct_grants and potential_indirect. Each indirect witness has capability, holder and an ordered list of binding objects. A direct grant's holder is the listed component. Output is deterministic, including ties, and contains no execution effects. This experimental format carries no cross-version compatibility or integrity guarantee.
+
+## Contract workflow
+
+| Command | Behavior |
+| --- | --- |
+| `lock MANIFEST [--output FILE] [--force]` | Validate all artifacts and safely publish the candidate. Default destination is sunder.lock beside the manifest. An existing destination requires --force. |
+| `verify MANIFEST [--lockfile FILE] [--expect-contract DIGEST]` | Check the record, optional independent digest, profile and actual composition. Print the verified ID. |
+| `run MANIFEST --locked [--lockfile FILE] [--expect-contract DIGEST]` | Complete verification, consume the retained preparations, initialize the guests and call run. Lockfile-specific run options require --locked. |
+| `inspect-lock FILE` | Offline inspection of recorded digests, entrypoint, grants, bindings and potential indirect witnesses. |
+| `diff PREVIOUS CANDIDATE [--format text\|json] [--check]` | Compare two internally consistent contracts without artifacts. Check mode exits 2 when they differ. |
+
+Explicit paths resolve relative to the current directory. Missing or invalid inputs, profile incompatibility, verification errors, traps and failed writes exit 1. Commands otherwise exit 0, including an ordinary diff containing differences. Diffs provide a JSON document on stdout when requested. Errors go to stderr. Locked run emits a verified ID before initialization, so a later runtime failure can have a verification line on stdout. A verification failure emits no execution output. No command silently refreshes the expected record.
+
+See the [complete command sequence](../README.md), [measured CLI output](experiments.md) and [exit status tests](../tests/contracts.rs).
