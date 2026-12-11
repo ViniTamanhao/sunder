@@ -1,0 +1,23 @@
+package sunder:demo@0.1.0;
+
+interface protected-kv {
+    put: func(key: u32, value: u32) -> result<_, error-code>;
+    enum error-code { permission-denied }
+}
+
+interface storage {
+    // Store one measurement in the service-owned slot and return its receipt.
+    record-sample: func(sample: u16) -> result<u32>;
+}
+
+world storage-service {
+    import protected-kv;
+    export storage;
+}
+
+world plugin {
+    import protected-kv;
+    import storage;
+    export probe-direct: func() -> result;
+    export run: func(sample: u16) -> result<u32>;
+}
