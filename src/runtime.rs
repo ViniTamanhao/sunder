@@ -1,5 +1,6 @@
 //! Bounded synchronous adapters. Each live export stays with its owning store.
 use crate::{
+    artifact::Digest,
     broker::Observations,
     composition::Composition,
     manifest::{KV, Manifest, STORAGE},
@@ -74,6 +75,7 @@ impl storage::Host for Caller {
 }
 
 pub(crate) struct Prepared {
+    pub(crate) digest: Digest,
     pre: InstancePre<Caller>,
     service: Option<ComponentExportIndex>,
     run: Option<ComponentExportIndex>,
@@ -111,9 +113,17 @@ pub(crate) fn prepare(
     id: &str,
     path: &Path,
     manifest: &Manifest,
+    expected: Option<&Digest>,
 ) -> Result<Prepared> {
     let bytes =
         fs::read(path).context("reading artifact (build guests with scripts/build-guests.sh)")?;
+    let digest = Digest::hash(&bytes);
+    if let Some(pin) = expected {
+        ensure!(
+            pin == &digest,
+            "artifact mismatch for {id}: expected {pin}, actual {digest}"
+        );
+    }
     let component = Component::from_binary(engine, &bytes).context("compiling component")?;
     let ty = component.component_type();
     let binding = manifest.bindings.iter().find(|b| b.consumer == id);
@@ -168,7 +178,12 @@ pub(crate) fn prepare(
     let pre = linker
         .instantiate_pre(&component)
         .context("checking mediated imports")?;
-    Ok(Prepared { pre, service, run })
+    Ok(Prepared {
+        pre,
+        service,
+        run,
+        digest,
+    })
 }
 
 struct Live {

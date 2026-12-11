@@ -12,6 +12,7 @@ publish = false
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = { version = "0.10.9", default-features = false }
 toml = { version = "1.2", default-features = false, features = ["std", "parse", "serde"] }
 wasmtime = { version = "=51.0.1", default-features = false, features = ["std", "runtime", "cranelift", "component-model"] }
 

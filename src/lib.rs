@@ -1,4 +1,5 @@
 //! Declarative component composition, conservative authority analysis and typed execution.
+pub mod artifact;
 pub mod authority;
 mod broker;
 pub mod composition;

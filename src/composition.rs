@@ -1,5 +1,6 @@
 //! The only constructor validates all declarations and retains the prepared instances.
 use crate::{
+    artifact::Digest,
     manifest::{Binding, Entry, Manifest},
     runtime::{Prepared, prepare},
 };
@@ -15,10 +16,13 @@ pub struct Composition {
 impl Composition {
     pub fn load(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
-        Self::load_inner(path).with_context(|| format!("manifest {}", path.display()))
+        Self::load_inner(path, None).with_context(|| format!("manifest {}", path.display()))
     }
 
-    fn load_inner(path: &Path) -> Result<Self> {
+    pub(crate) fn load_inner(
+        path: &Path,
+        expected: Option<&BTreeMap<&str, &Digest>>,
+    ) -> Result<Self> {
         let manifest = Manifest::parse(
             &fs::read_to_string(path)?,
             path.parent().unwrap_or(Path::new(".")),
@@ -27,7 +31,14 @@ impl Composition {
         let engine = Engine::default();
         let mut prepared = BTreeMap::new();
         for (id, decl) in &manifest.components {
-            let checked = prepare(&engine, id, &decl.artifact, &manifest)
+            let pin = expected
+                .map(|pins| {
+                    pins.get(id.as_str())
+                        .copied()
+                        .with_context(|| format!("unapproved component {id}"))
+                })
+                .transpose()?;
+            let checked = prepare(&engine, id, &decl.artifact, &manifest, pin)
                 .with_context(|| format!("component {id} artifact {}", decl.artifact.display()))?;
             prepared.insert(id.clone(), checked);
         }
@@ -36,6 +47,10 @@ impl Composition {
             prepared,
             order,
         })
+    }
+
+    pub fn artifact_digest(&self, id: &str) -> Option<&Digest> {
+        self.prepared.get(id).map(|p| &p.digest)
     }
 
     pub fn name(&self) -> &str {
