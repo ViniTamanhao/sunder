@@ -73,6 +73,19 @@ fn lifecycle_substitution_relocation_and_offline_diff() {
     let p = Project::new();
     p.cli(&["run", "sunder.toml", "--locked"], 1);
     p.cli(&["lock", "sunder.toml"], 0);
+    for args in [
+        vec!["lock", "sunder.toml", "--output", "--force", "sunder.lock"],
+        vec![
+            "run",
+            "sunder.toml",
+            "--lockfile",
+            "--locked",
+            "sunder.lock",
+        ],
+        vec!["lock", "sunder.toml", "--force", "--force"],
+    ] {
+        p.cli(&args, 1);
+    }
     let approved = p.read("sunder.lock");
     let lock: Value = serde_json::from_slice(&approved).unwrap();
     let pin = lock["contract_id"].as_str().unwrap();
@@ -227,6 +240,13 @@ fn compare_enforced_authority_and_rebinding() {
     assert!(p.candidate(&rebound).contains("Binding: relay"));
     let reverse = p.cli(&["diff", "candidate.lock", "sunder.lock"], 0);
     assert!(reverse.contains("unreachable => plugin -> relay -> storage -> protected-kv"));
+    // Approve the unprivileged selection, then attempt to regain indirect access.
+    p.cli(&["lock", "sunder.toml", "--force"], 0);
+    assert!(
+        p.candidate(&two)
+            .contains("unreachable => plugin -> relay -> storage -> protected-kv")
+    );
+    p.cli(&["lock", "sunder.toml", "--force"], 0);
     let changes = p.candidate(&format!("{rebound}\ncapabilities=['protected-kv']"));
     assert!(changes.contains(
         "plugin -> relay -> storage -> protected-kv => plugin -> relay -> second -> protected-kv"

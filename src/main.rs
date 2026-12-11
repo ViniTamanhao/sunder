@@ -1,5 +1,6 @@
 use serde::Serialize;
 use std::{
+    collections::BTreeMap,
     env,
     path::{Path, PathBuf},
     process::ExitCode,
@@ -148,29 +149,30 @@ fn show_outcome(result: Outcome) {
     println!("Protected map: {:?}", result.observations.values);
 }
 
-// Extract options in any order. Reject duplicates, missing values and leftovers.
-fn flag(args: &mut Vec<&str>, key: &str) -> bool {
-    if let Some(i) = args.iter().position(|v| *v == key) {
-        args.remove(i);
-        true
-    } else {
-        false
+// Consume values at their original position so a later flag cannot hide a
+// missing argument or redirect publication to an unintended destination.
+fn parse_options<'a>(
+    args: &[&'a str],
+    flags: &[&str],
+    valued: &[&str],
+) -> Result<BTreeMap<&'a str, &'a str>> {
+    let mut parsed = BTreeMap::new();
+    let mut args = args.iter().copied();
+    while let Some(key) = args.next() {
+        let value = if flags.contains(&key) {
+            ""
+        } else {
+            ensure!(valued.contains(&key), "unknown option {key}");
+            args.next()
+                .filter(|v| !v.starts_with("--"))
+                .with_context(|| format!("missing value for {key}"))?
+        };
+        ensure!(
+            parsed.insert(key, value).is_none(),
+            "duplicate option {key}"
+        );
     }
-}
-fn value<'a>(args: &mut Vec<&'a str>, key: &str) -> Result<Option<&'a str>> {
-    let Some(i) = args.iter().position(|v| *v == key) else {
-        return Ok(None);
-    };
-    args.remove(i);
-    ensure!(
-        args.get(i).is_some_and(|v| !v.starts_with("--")),
-        "missing value for {key}"
-    );
-    Ok(Some(args.remove(i)))
-}
-fn finish(args: &[&str]) -> Result<()> {
-    ensure!(args.is_empty(), "unexpected or duplicate options {args:?}");
-    Ok(())
+    Ok(parsed)
 }
 fn lock_path(path: &str, override_path: Option<&str>) -> PathBuf {
     override_path.map_or_else(
@@ -185,28 +187,27 @@ fn run(args: &[&str]) -> Result<ExitCode> {
         ["validate", path] => println!("Validated {}", Composition::load(path)?.name()),
         ["inspect", rest @ ..] => inspect(rest)?,
         ["lock", path, options @ ..] => {
-            let mut options = options.to_vec();
-            let output = lock_path(path, value(&mut options, "--output")?);
-            let force = flag(&mut options, "--force");
-            finish(&options)?;
+            let options = parse_options(options, &["--force"], &["--output"])?;
+            let output = lock_path(path, options.get("--output").copied());
+            let force = options.contains_key("--force");
             let contract = Contract::from_composition(&Composition::load(path)?)?;
             contract.write(&output, force)?;
             println!("Generated {} in {}", contract.id(), output.display());
         }
         ["run", path] => run_manifest(Path::new(path))?,
         [cmd @ ("verify" | "run"), path, options @ ..] => {
-            let mut options = options.to_vec();
-            if *cmd == "run" {
-                ensure!(
-                    flag(&mut options, "--locked"),
-                    "contract options require --locked"
-                );
-            }
-            let file = lock_path(path, value(&mut options, "--lockfile")?);
-            let pin = value(&mut options, "--expect-contract")?
+            let flags: &[&str] = if *cmd == "run" { &["--locked"] } else { &[] };
+            let options = parse_options(options, flags, &["--lockfile", "--expect-contract"])?;
+            ensure!(
+                *cmd != "run" || options.contains_key("--locked"),
+                "contract options require --locked"
+            );
+            let file = lock_path(path, options.get("--lockfile").copied());
+            let pin = options
+                .get("--expect-contract")
+                .copied()
                 .map(|s| Digest::try_from(s.to_owned()).map_err(wasmtime::Error::msg))
                 .transpose()?;
-            finish(&options)?;
             let expected = Contract::read(&file)?;
             let verified = Verified::verify(Path::new(path), &expected, pin.as_ref())?;
             println!("Verified {}", expected.id());
@@ -230,10 +231,9 @@ fn run(args: &[&str]) -> Result<ExitCode> {
             }
         }
         ["diff", previous, candidate, options @ ..] => {
-            let mut options = options.to_vec();
-            let check = flag(&mut options, "--check");
-            let format = value(&mut options, "--format")?.unwrap_or("text");
-            finish(&options)?;
+            let options = parse_options(options, &["--check"], &["--format"])?;
+            let check = options.contains_key("--check");
+            let format = options.get("--format").copied().unwrap_or("text");
             let previous = Contract::read(Path::new(previous))?;
             let candidate = Contract::read(Path::new(candidate))?;
             let diff = Diff::compare(&previous, &candidate);

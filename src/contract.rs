@@ -245,6 +245,11 @@ mod tests {
     const GOLD: &str = include_str!("../tests/fixtures/single.lock");
     #[test]
     fn canonical_payload_and_id() {
+        let cargo: toml::Table = toml::from_str(include_str!("../Cargo.toml")).unwrap();
+        assert_eq!(
+            cargo["dependencies"]["wasmtime"]["version"].as_str(),
+            Some(format!("={ENGINE}").as_str())
+        );
         let lock = Contract::parse(GOLD.as_bytes()).unwrap();
         assert_eq!(
             serde_json::to_vec(lock.payload()).unwrap(),
