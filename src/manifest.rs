@@ -121,22 +121,36 @@ impl Manifest {
 
     /// Remove providers before their consumers. Unresolved nodes imply a cycle.
     pub(crate) fn provider_order(&self) -> Result<Vec<String>> {
-        let mut remaining: BTreeSet<_> = self.components.keys().cloned().collect();
+        // The registry admits one service import per consumer. Walk each chain
+        // iteratively and append the uninitialized suffix in provider-first order.
+        let providers: BTreeMap<_, _> = self
+            .bindings
+            .iter()
+            .map(|b| (b.consumer.as_str(), b.provider.as_str()))
+            .collect();
+        let mut initialized = BTreeSet::new();
         let mut order = Vec::new();
-        while !remaining.is_empty() {
-            let mut ready = remaining.clone();
-            for b in &self.bindings {
-                if remaining.contains(&b.provider) {
-                    ready.remove(&b.consumer);
+        for root in self.components.keys() {
+            let mut node = root.as_str();
+            let mut chain = Vec::new();
+            let mut positions = BTreeMap::new();
+            while !initialized.contains(node) {
+                if let Some(index) = positions.insert(node, chain.len()) {
+                    chain.push(node);
+                    wasmtime::bail!(
+                        "binding cycle: {}; remove a binding before execution",
+                        chain[index..].join(" -> ")
+                    );
                 }
+                chain.push(node);
+                let Some(provider) = providers.get(node) else {
+                    break;
+                };
+                node = provider;
             }
-            ensure!(
-                !ready.is_empty(),
-                "binding cycle blocks {remaining:?}; remove a cyclic binding before execution"
-            );
-            for id in ready {
-                remaining.remove(&id);
-                order.push(id);
+            for id in chain.into_iter().rev() {
+                initialized.insert(id);
+                order.push(id.to_owned());
             }
         }
         Ok(order)

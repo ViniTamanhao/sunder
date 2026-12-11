@@ -138,6 +138,11 @@ pub(crate) fn prepare(
             "absent declared import in {b:?}"
         );
     }
+    for (name, export) in ty.exports(engine) {
+        if matches!(export.ty, ComponentItem::ComponentInstance(_)) {
+            ensure!(name == STORAGE, "unsupported exported interface {name}");
+        }
+    }
     let service = if let Some((item, index)) = component.get_export(None, STORAGE) {
         storage_interface(item, &component)?;
         Some(

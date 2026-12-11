@@ -158,6 +158,9 @@ fn run(args: &[&str]) -> Result<()> {
                 "Component: {id}\nCapability: {cap}\nDirect grant: {direct}\nPotential indirect authority: {}",
                 indirect.is_some()
             );
+            if direct {
+                println!("  {id} --[direct grant]--> {cap}");
+            }
             if let Some(w) = indirect {
                 witness(w);
             }

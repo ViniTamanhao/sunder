@@ -151,6 +151,12 @@ fn artifact_validation_fails_closed() {
         let error=f.error();
         for s in [role,"test.wasm","sunder.toml",reason] {assert!(error.contains(s),"{error}");}
     }
+    let wrong_version = wat::parse_str(TRAP.replace("@0.1.0", "@0.1.1")).unwrap();
+    assert!(
+        Fixture::wasm(BASE, "storage", &wrong_version)
+            .error()
+            .contains("unsupported exported interface")
+    );
     let missing = Fixture::new(&BASE.replace("sunder_plugin.wasm", "missing.wasm"));
     assert!(missing.error().contains("reading artifact"));
     let cyclic = Fixture::new(&MULTI.replace("provider = \"storage\"", "provider = \"relay\""));
