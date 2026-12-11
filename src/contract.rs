@@ -355,6 +355,26 @@ mod tests {
                 "object shape",
             ),
             ("sha256:", "sha512:", "expected sha256"),
+            (
+                "\"sunder-scalar-v1\"",
+                "\"sunder-scalar-v2\"",
+                "unsupported adapter",
+            ),
+            ("\"51.0.1\"", "\"51.01.1\"", "invalid engine version"),
+            ("\"51.0.1\"", "\"+51.0.1\"", "invalid engine version"),
+            ("\"51.0.1\"", "\"51.0\"", "invalid engine version"),
+            ("\"51.0.1\"", "\"51.0.1.0\"", "invalid engine version"),
+            ("\"51.0.1\"", "\"51.0.a\"", "invalid engine version"),
+            (
+                "\"grants\": []",
+                "\"grants\":[\"protected-kv\",\"protected-kv\"]",
+                "duplicate",
+            ),
+            (
+                "\"bindings\": []",
+                "\"bindings\":[{\"consumer\":\"one\",\"import\":\"sunder:demo/storage@0.1.0\",\"provider\":\"one\",\"export\":\"sunder:demo/storage@0.1.0\"}]",
+                "binding cycle",
+            ),
         ] {
             let bad = GOLD.replacen(original, replacement, 1);
             assert!(
@@ -362,6 +382,38 @@ mod tests {
                 "{bad}"
             );
         }
+        let empty_components = r#"{
+            "contract_id": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "contract": {
+                "schema_version": 1,
+                "canonicalization_version": 1,
+                "manifest_schema_version": 1,
+                "adapter": "sunder-scalar-v1",
+                "wasmtime": "51.0.1",
+                "composition": "single",
+                "entrypoint": null,
+                "components": [],
+                "bindings": []
+            }
+        }"#;
+        assert!(
+            format!(
+                "{:#}",
+                Contract::parse(empty_components.as_bytes()).unwrap_err()
+            )
+            .contains("requires components")
+        );
+        let gold = Contract::parse(GOLD.as_bytes()).unwrap();
+        let escaped = GOLD.replace("\"single\"", "\"\\u0073ingle\"");
+        assert_eq!(Contract::parse(escaped.as_bytes()).unwrap().id(), gold.id());
+        let reordered_keys = format!(
+            r#"{{"contract":{{"bindings":[],"components":[{{"grants":[],"artifact_digest":"sha256:24eaf3439a60c96764c4f2c92a0a81b52bd4fe5d5b91f090184a0f6486b1bf29","id":"one"}}],"entrypoint":null,"composition":"single","wasmtime":"51.0.1","adapter":"sunder-scalar-v1","manifest_schema_version":1,"canonicalization_version":1,"schema_version":1}},"contract_id":"{}"}}"#,
+            gold.id()
+        );
+        assert_eq!(
+            Contract::parse(reordered_keys.as_bytes()).unwrap().id(),
+            gold.id()
+        );
     }
     #[test]
     fn multi_grant_normalization_produces_identical_identity() {

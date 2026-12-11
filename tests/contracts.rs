@@ -437,3 +437,119 @@ fn locked_run_of_inspection_only_composition_fails_before_initialization() {
     assert!(stderr.contains("run requires an entrypoint"), "{stderr}");
     assert!(!stderr.contains("initializing aaa"), "{stderr}");
 }
+
+#[test]
+fn diff_json_classifications_cover_all_change_categories() {
+    let p = Project::new();
+    p.cli(&["lock", "sunder.toml"], 0);
+    let diff_classes = |prev: &str, cand: &str| -> Vec<String> {
+        let json: Value =
+            serde_json::from_str(&p.cli(&["diff", prev, cand, "--format", "json"], 0)).unwrap();
+        json["classifications"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    // 1. Composition rename only -> composition_identity
+    p.candidate(&BASE.replace("name = \"multi-hop\"", "name = \"renamed-hop\""));
+    assert_eq!(
+        diff_classes("sunder.lock", "candidate.lock"),
+        vec!["composition_identity"]
+    );
+
+    // 2. Direct authority expansion only (grant plugin) -> authority_expansion
+    p.candidate(&BASE.replace(
+        "[components.plugin]",
+        "[components.plugin]\ncapabilities = ['protected-kv']",
+    ));
+    assert_eq!(
+        diff_classes("sunder.lock", "candidate.lock"),
+        vec!["authority_expansion"]
+    );
+
+    // 3. Authority reduction (revoke storage) -> binding_or_path + authority_reduction
+    p.candidate(&BASE.replace("capabilities = [\"protected-kv\"]", ""));
+    assert_eq!(
+        diff_classes("sunder.lock", "candidate.lock"),
+        vec!["binding_or_path", "authority_reduction"]
+    );
+
+    // 4. Binding-only path shortening (plugin -> storage, same holder) -> binding_or_path
+    let direct_path = BASE.replace("provider = \"relay\"", "provider = \"storage\"");
+    let text_diff = p.candidate(&direct_path);
+    assert!(text_diff.contains("(retargeted)"), "{text_diff}");
+    assert_eq!(
+        diff_classes("sunder.lock", "candidate.lock"),
+        vec!["binding_or_path"]
+    );
+
+    // 5. Simultaneous expansion and reduction via changed grant holder ->
+    //    binding_or_path + authority_expansion + authority_reduction
+    let two = format!(
+        "{BASE}\n[components.second]\nartifact = 'sunder_storage.wasm'\ncapabilities = ['protected-kv']"
+    );
+    p.manifest(&two);
+    p.cli(&["lock", "sunder.toml", "--output", "base2.lock"], 0);
+    p.manifest(&two.replace("provider = \"storage\"", "provider = \"second\""));
+    p.cli(&["lock", "sunder.toml", "--output", "swap.lock"], 0);
+    assert_eq!(
+        diff_classes("base2.lock", "swap.lock"),
+        vec![
+            "binding_or_path",
+            "authority_expansion",
+            "authority_reduction",
+        ]
+    );
+
+    // 6. Entrypoint change only -> entrypoint
+    let with_front = format!(
+        "{BASE}\n[components.front]\nartifact = 'sunder_plugin.wasm'\n[[bindings]]\nconsumer = 'front'\nimport = 'sunder:demo/storage@0.1.0'\nprovider = 'relay'\nexport = 'sunder:demo/storage@0.1.0'"
+    );
+    p.manifest(&with_front);
+    p.cli(&["lock", "sunder.toml", "--output", "entry1.lock"], 0);
+    p.manifest(&with_front.replace("component = \"plugin\"", "component = \"front\""));
+    p.cli(&["lock", "sunder.toml", "--output", "entry2.lock"], 0);
+    assert_eq!(
+        diff_classes("entry1.lock", "entry2.lock"),
+        vec!["entrypoint"]
+    );
+
+    // 7. Execution profile (Wasmtime version) change only -> execution_semantics
+    let bytes = p.read("sunder.lock");
+    let compact: String = String::from_utf8(bytes)
+        .unwrap()
+        .split_whitespace()
+        .collect();
+    let payload = compact
+        .split_once(",\"contract\":")
+        .unwrap()
+        .1
+        .strip_suffix('}')
+        .unwrap()
+        .replace("51.0.1", "51.0.2");
+    let id = Digest::hash(&[b"SUNDER/contract/1\0", payload.as_bytes()].concat());
+    fs::write(
+        p.0.path().join("engine.lock"),
+        format!(r#"{{"contract_id":"{id}","contract":{payload}}}"#),
+    )
+    .unwrap();
+    assert_eq!(
+        diff_classes("sunder.lock", "engine.lock"),
+        vec!["execution_semantics"]
+    );
+
+    // 8. Artifact-only change -> artifact_identity
+    fs::copy(
+        p.0.path().join("sunder_storage_alt.wasm"),
+        p.0.path().join("sunder_storage.wasm"),
+    )
+    .unwrap();
+    p.candidate(BASE);
+    assert_eq!(
+        diff_classes("sunder.lock", "candidate.lock"),
+        vec!["artifact_identity"]
+    );
+}
