@@ -5,6 +5,7 @@
 | 0.1 · Feasibility | Completed | Two isolated Wasm guests, one typed binding, explicit host-write authorization, observed denial and inspection of one indirect path. |
 | 0.2 · Authority graph | Completed | Declarative TOML manifests, explicit bindings and grants, conservative direct and transitive reachability, inspection commands. |
 | 0.3 · Execution contracts | Completed | SHA-256 artifact identities, JSON composition lockfiles, verification and security-aware dependency diffs. |
+| 0.3.1 · Corrective hardening | Completed | Independent review remediation: canonical grant normalization, `(consumer, import)` diff keying, umask-aware lockfile permissions, unified CLI option parsing, and initialization/offline-contract/diff regression coverage. |
 | 0.4 · Runtime enforcement and security | Planned | Hardened mediation, resource budgets, adversarial testing, benchmarks and an expanded threat model. |
 | 0.5 · Public alpha | Planned | Distribution, developer workflow, CI integration and real-world extension examples. |
 

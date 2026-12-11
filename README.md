@@ -2,7 +2,7 @@
 
 > Explicit authority. Inspectable composition. Enforceable execution.
 
-SUNDER 0.3.0 is an experimental Linux CLI for reviewing and running third-party WebAssembly components. An extension denied a direct write may still ask its dependency to write. SUNDER shows the bindings and grants behind that relationship, records the exact component binaries, and checks the reviewed composition before the first guest initializes.
+SUNDER 0.3.1 is an experimental Linux CLI for reviewing and running third-party WebAssembly components. An extension denied a direct write may still ask its dependency to write. SUNDER shows the bindings and grants behind that relationship, records the exact component binaries, and checks the reviewed composition before the first guest initializes.
 
 ```text
 manifest + local artifacts → validated composition → candidate JSON contract
@@ -77,6 +77,6 @@ Run `scripts/review-example.sh` to substitute a genuine WIT-compatible provider 
 
 The bounded runtime supplies one synchronous scalar service and one protected in-memory map. Reachability describes potential influence. A granted guest may misuse its permission. Host integrity, resource exhaustion, reproducible compiler output and provenance remain outside the demonstrated guarantees.
 
-v0.1 established typed execution, v0.2 introduced authority analysis and v0.3 adds contracts. v0.4 addresses hardening and v0.5 targets public alpha delivery. [Roadmap](docs/roadmap.md) · [Feasibility](docs/feasibility.md) · [Prior art](docs/prior-art.md)
+v0.1 established typed execution, v0.2 introduced authority analysis, v0.3 adds contracts and v0.3.1 addresses independent review findings. v0.4 addresses hardening and v0.5 targets public alpha delivery. [Roadmap](docs/roadmap.md) · [Feasibility](docs/feasibility.md) · [v0.3.0 Review](docs/reviews/v0.3.0-independent-review.md) · [Prior art](docs/prior-art.md)
 
 [Execution contracts](docs/execution-contracts.md) · [Security diffs](docs/security-diffs.md) · [CLI](docs/cli.md) · [Development](docs/development.md) · [Manifest](docs/manifest.md) · [Authority graph](docs/authority-graph.md) · [Architecture](docs/architecture.md) · [Security model](docs/security-model.md) · [Vision](docs/vision.md)

@@ -1,6 +1,6 @@
 # Working on SUNDER
 
-SUNDER v0.3.0 investigates execution contracts. Keep the Linux host in src/,
+SUNDER v0.3.1 investigates execution contracts. Keep the Linux host in src/,
 independent guests in components/, WIT in wit/, examples in examples/, real
 execution tests in tests/ and design evidence in docs/. Verify embedding APIs
 against official documentation and the selected crate source. Review features
