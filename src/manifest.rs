@@ -58,6 +58,7 @@ impl Manifest {
         model.bindings.sort();
         model.validate_declarations()?;
         for (id, decl) in &mut model.components {
+            decl.capabilities.sort();
             let path = decl.artifact.to_string_lossy();
             ensure!(
                 !path.is_empty() && !path.contains("://"),
@@ -85,13 +86,11 @@ impl Manifest {
         );
         for (id, decl) in &self.components {
             ensure!(identifier(id), "invalid component identity {id:?}");
+            let mut seen = BTreeSet::new();
             for cap in &decl.capabilities {
                 ensure!(cap == WRITE, "{id}: unknown capability {cap}");
+                ensure!(seen.insert(cap.as_str()), "{id}: duplicate {cap} grant");
             }
-            ensure!(
-                decl.capabilities.len() <= 1,
-                "{id}: duplicate {WRITE} grant"
-            );
         }
         if let Some(entry) = &self.entrypoint {
             ensure!(
@@ -185,6 +184,16 @@ mod tests {
             BASE.replace("artifact =", "artfact ="),
             BASE.replace("components.plugin", "components.Plugin"),
             BASE.replace("protected-kv", "unknown"),
+            BASE.replace("[\"protected-kv\"]", "[\"protected-kv\", \"protected-kv\"]"),
+            BASE.replace(
+                "../../target/wasm32-wasip2/release/sunder_plugin.wasm",
+                "https://example.com/plugin.wasm",
+            ),
+            BASE.replace(
+                "../../target/wasm32-wasip2/release/sunder_plugin.wasm",
+                "file:///tmp/plugin.wasm",
+            ),
+            BASE.replace("../../target/wasm32-wasip2/release/sunder_plugin.wasm", ""),
             BASE.replace("consumer = \"plugin\"", "consumer = \"unknown\""),
             BASE.replace("export = \"run\"", "export = \"other\""),
             format!("{BASE}\n[components.plugin]"),

@@ -60,6 +60,14 @@ impl Payload {
         Ok(Digest::hash(&bytes))
     }
 
+    fn normalize_order(&mut self) {
+        self.components.sort_by(|a, b| a.id.cmp(&b.id));
+        for instance in &mut self.components {
+            instance.grants.sort();
+        }
+        self.bindings.sort();
+    }
+
     fn normalize_and_validate(&mut self) -> Result<()> {
         ensure!(
             self.schema_version == 1 && self.canonicalization_version == 1,
@@ -78,11 +86,9 @@ impl Payload {
                     .all(|n| n.parse::<u32>().is_ok_and(|v| v.to_string() == *n)),
             "invalid engine version"
         );
-        self.components.sort_by(|a, b| a.id.cmp(&b.id));
-        self.bindings.sort();
+        self.normalize_order();
         let mut components = BTreeMap::new();
-        for instance in &mut self.components {
-            instance.grants.sort();
+        for instance in &self.components {
             // Offline topology checks use the manifest rules and never resolve locators.
             let decl = Declaration {
                 artifact: PathBuf::new(),
@@ -124,7 +130,7 @@ impl Contract {
                 })
             })
             .collect::<Result<_>>()?;
-        let contract = Payload {
+        let mut contract = Payload {
             schema_version: 1,
             canonicalization_version: 1,
             manifest_schema_version: policy.manifest.schema_version,
@@ -135,6 +141,7 @@ impl Contract {
             components,
             bindings: policy.bindings().to_vec(),
         };
+        contract.normalize_order();
         Ok(Self(Envelope {
             contract_id: contract.identity()?,
             contract,
@@ -326,5 +333,35 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+    #[test]
+    fn multi_grant_normalization_produces_identical_identity() {
+        let make = |grants: &[&str]| {
+            let mut payload = Payload {
+                schema_version: 1,
+                canonicalization_version: 1,
+                manifest_schema_version: 1,
+                adapter: ADAPTER.into(),
+                wasmtime: ENGINE.into(),
+                composition: "multi-cap".into(),
+                entrypoint: None,
+                components: vec![Instance {
+                    id: "one".into(),
+                    artifact_digest: Digest::hash(b""),
+                    grants: grants.iter().map(|s| (*s).into()).collect(),
+                }],
+                bindings: vec![],
+            };
+            payload.normalize_order();
+            payload
+        };
+        let ordered = make(&["cap-a", "cap-b"]);
+        let reversed = make(&["cap-b", "cap-a"]);
+        assert_eq!(ordered, reversed);
+        assert_eq!(
+            serde_json::to_vec(&ordered).unwrap(),
+            serde_json::to_vec(&reversed).unwrap()
+        );
+        assert_eq!(ordered.identity().unwrap(), reversed.identity().unwrap());
     }
 }
