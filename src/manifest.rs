@@ -1,0 +1,185 @@
+//! Schema 1 declarations. Only the artifact validator can create an executable composition.
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+};
+use wasmtime::{Result, ensure};
+
+pub const STORAGE: &str = "sunder:demo/storage@0.1.0";
+pub const KV: &str = "sunder:demo/protected-kv@0.1.0";
+pub const WRITE: &str = "protected-kv";
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub(crate) struct Manifest {
+    schema_version: u32,
+    pub name: String,
+    pub components: BTreeMap<String, Declaration>,
+    #[serde(default)]
+    pub bindings: Vec<Binding>,
+    pub entrypoint: Option<Entry>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Declaration {
+    pub artifact: PathBuf,
+    #[serde(default)]
+    pub capabilities: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Binding {
+    pub consumer: String,
+    pub import: String,
+    pub provider: String,
+    pub export: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Entry {
+    pub component: String,
+    pub export: String,
+}
+
+fn identifier(id: &str) -> bool {
+    id.starts_with(|c: char| c.is_ascii_lowercase())
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+}
+
+impl Manifest {
+    pub(crate) fn parse(input: &str, directory: &Path) -> Result<Self> {
+        let mut model: Self = toml::from_str(input)?;
+        ensure!(
+            model.schema_version == 1,
+            "unsupported schema-version {}",
+            model.schema_version
+        );
+        ensure!(
+            identifier(&model.name),
+            "invalid composition name {:?}",
+            model.name
+        );
+        ensure!(
+            !model.components.is_empty(),
+            "composition requires components"
+        );
+        for (id, decl) in &mut model.components {
+            ensure!(identifier(id), "invalid component identity {id:?}");
+            let path = decl.artifact.to_string_lossy();
+            ensure!(
+                !path.is_empty() && !path.contains("://"),
+                "{id}: expected local artifact path, got {path:?}"
+            );
+            decl.artifact = directory.join(&decl.artifact);
+            for cap in &decl.capabilities {
+                ensure!(cap == WRITE, "{id}: unknown capability {cap}");
+            }
+            ensure!(
+                decl.capabilities.len() <= 1,
+                "{id}: duplicate {WRITE} grant"
+            );
+        }
+        if let Some(entry) = &model.entrypoint {
+            ensure!(
+                model.components.contains_key(&entry.component),
+                "unknown entrypoint component {}",
+                entry.component
+            );
+            ensure!(
+                entry.export == "run",
+                "{}: unsupported entrypoint {}",
+                entry.component,
+                entry.export
+            );
+        }
+        model.bindings.sort();
+        let mut ports = BTreeSet::new();
+        for b in &model.bindings {
+            for id in [&b.consumer, &b.provider] {
+                ensure!(
+                    model.components.contains_key(id),
+                    "binding {b:?}: unknown component {id}"
+                );
+            }
+            ensure!(
+                b.import == STORAGE && b.export == STORAGE,
+                "unsupported interface in binding {b:?}"
+            );
+            ensure!(
+                ports.insert((&b.consumer, &b.import)),
+                "duplicate or conflicting binding {b:?}"
+            );
+        }
+        Ok(model)
+    }
+
+    /// Remove providers before their consumers. Unresolved nodes imply a cycle.
+    pub(crate) fn provider_order(&self) -> Result<Vec<String>> {
+        let mut remaining: BTreeSet<_> = self.components.keys().cloned().collect();
+        let mut order = Vec::new();
+        while !remaining.is_empty() {
+            let mut ready = remaining.clone();
+            for b in &self.bindings {
+                if remaining.contains(&b.provider) {
+                    ready.remove(&b.consumer);
+                }
+            }
+            ensure!(
+                !ready.is_empty(),
+                "binding cycle blocks {remaining:?}; remove a cyclic binding before execution"
+            );
+            for id in ready {
+                remaining.remove(&id);
+                order.push(id);
+            }
+        }
+        Ok(order)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const BASE: &str = include_str!("../examples/storage-demo/sunder.toml");
+
+    #[test]
+    fn schema_and_topology() {
+        let parse = |s: &str| Manifest::parse(s, Path::new("/examples/demo"));
+        let model = parse(BASE).unwrap();
+        assert!(model.components["plugin"].capabilities.is_empty());
+        assert!(
+            model.components["plugin"]
+                .artifact
+                .starts_with("/examples/demo")
+        );
+        assert_eq!(model.provider_order().unwrap(), ["storage", "plugin"]);
+        for invalid in [
+            BASE.replace("version = 1", "version = 2"),
+            BASE.replace("artifact =", "artfact ="),
+            BASE.replace("components.plugin", "components.Plugin"),
+            BASE.replace("protected-kv", "unknown"),
+            BASE.replace("consumer = \"plugin\"", "consumer = \"unknown\""),
+            BASE.replace("export = \"run\"", "export = \"other\""),
+            format!("{BASE}\n[components.plugin]"),
+            format!(
+                "{BASE}\n[[bindings]]{}",
+                BASE.split("[[bindings]]").nth(1).unwrap()
+            ),
+            "[[".into(),
+        ] {
+            assert!(parse(&invalid).is_err(), "{invalid}");
+        }
+        assert!(
+            parse(&BASE.replace("provider = \"storage\"", "provider = \"plugin\""))
+                .unwrap()
+                .provider_order()
+                .is_err()
+        );
+    }
+}

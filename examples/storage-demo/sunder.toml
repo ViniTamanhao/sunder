@@ -1,0 +1,19 @@
+schema-version = 1
+name = "storage-demo"
+
+[entrypoint]
+component = "plugin"
+export = "run"
+
+[components.plugin]
+artifact = "../../target/wasm32-wasip2/release/sunder_plugin.wasm"
+
+[components.storage]
+artifact = "../../target/wasm32-wasip2/release/sunder_storage.wasm"
+capabilities = ["protected-kv"]
+
+[[bindings]]
+consumer = "plugin"
+import = "sunder:demo/storage@0.1.0"
+provider = "storage"
+export = "sunder:demo/storage@0.1.0"

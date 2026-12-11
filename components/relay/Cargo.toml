@@ -1,0 +1,12 @@
+[package]
+name = "sunder-relay"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = { version = "=0.57.1", default-features = false, features = ["macros"] }
+dlmalloc = { version = "0.2", features = ["global"] }

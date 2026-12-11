@@ -21,3 +21,12 @@ world plugin {
     export probe-direct: func() -> result;
     export run: func(sample: u16) -> result<u32>;
 }
+
+world relay {
+    import storage;
+    export storage;
+}
+
+world runner {
+    export run: func(sample: u16) -> result<u32>;
+}
