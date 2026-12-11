@@ -1,26 +1,22 @@
-# v0.1 architecture
+# Architecture
 
-The native host creates one Wasmtime engine and two synchronous stores per execution. Each guest is an independent Rust cdylib compiled for wasm32-wasip2. The linker for each store is constructed from an empty linker. There is no WASI context, OS resource table or inherited environment.
+```text
+TOML -> strict declarations -> structural checks -> compiled artifacts + interface checks
+                                                          |
+                                                validated Composition
+                                                 /                 \
+                                     labelled authority graph     prepared linkers
+                                               |                   + direct grants
+                                         inspect / explain               |
+                                                               stores -> broker -> map
+```
 
-| WIT boundary | Caller | Callee | Data |
-| --- | --- | --- | --- |
-| probe-direct | host | plugin | unit result |
-| run | host | plugin | u16 sample to fallible u32 receipt |
-| storage.record-sample | plugin via host | storage | same typed sample and receipt |
-| protected-kv.put | either guest | broker | u32 key and value to success or permission-denied |
+The manifest module rejects invalid policy before compilation. Composition::load obtains provider-first order, reads local artifacts and calls the bounded adapter validator. Each prepared instance retains Wasmtime's InstancePre and the checked indices of callable exports. The graph borrows the declarations of this validated object. The only public execution path consumes the object. No execution path reopens a guest file.
 
-Both binding generators read the two worlds in [demo.wit](../wit/demo.wit). The host uses Wasmtime bindgen and the guests use wit-bindgen. Shared host bindings for protected-kv give the two linkers the same broker implementation.
+The host builds an empty linker per declaration. It uses generated WIT host implementations for the exact mediated imports. The storage adapter requires a single synchronous record-sample function. The validator checks the imported and exported shape, named parameter and Wasmtime tuple types before instantiation. instantiate_pre checks required imports against the typed host definitions. Extra standalone guest exports do not acquire any host binding.
 
-## Execution
+Execution initializes every declared instance in provider-first order, including disconnected instances. Each store owns its caller identity, a shared reference to the immutable composition and access to the per-run observations/map. A consumer holds the selected provider's live store and typed function through a shared handle. The host acquires that store for the synchronous call. A relay can then enter the next store. The observations lock is released before entering a guest. Only scalar samples and lifted results cross the bridge. Entry and service calls use Wasmtime's typed call API with its canonical ABI cleanup. Nested errors retain the calling identities.
 
-1. Read the two paths in Composition. Compile and validate each byte stream with Component::from_binary. Instantiate the storage world and retain its typed export handle together with its store.
-2. Install the broker import in the plugin linker. Install the storage bridge when the binding is approved. The bridge calls the generated storage export against its owning store. Only typed values and results cross the bridge. The plugin has its own instance and linear memory.
-3. The host fixes each Caller identity at store construction. Both contexts refer to one immutable composition and one mutable host resource. A broker call records the attempt, checks the caller's grant and modifies the map only on success. No lock is held across guest execution.
-4. Invoke the direct probe. The host checks the actual broker attempt and empty map. Invoke run with a sample. Storage selects key 7, computes a receipt in guest code and requests the write. The host checks the caller, returned receipt and entire map. A trap propagates as an execution error.
-5. With the binding removed, Wasmtime pre-instantiation must fail. A second, type-only preflight with the binding supplied verifies that restoring that one definition fixes import and world matching. This diagnostic linker is never instantiated. Unexpected failures remain errors.
+The broker checks the actual calling store's explicit grant before any map insertion. The CLI reports observed guest-to-guest calls and broker decisions grouped by category. The example plugin probes a direct write within run before invoking storage. The storage guest chooses key 7 and computes the receipt. The relay forwards the sample in guest code.
 
-## Inspection
-
-Composition names the two artifacts by role. Two booleans encode the only possible service edge and storage grant. The same predicates select linker definitions, authorize writes and derive the displayed two-hop route. Inspection describes trusted configuration without opening an artifact. Link-time type compatibility and observed guest behavior are verified by execution.
-
-The bridge assumes an acyclic synchronous call to one dependency. No resource handles cross stores. General binding resolution, cyclic calls, artifact pinning and richer capability types remain design questions. [Isolation decision](decisions/0001-store-boundaries.md)
+[Interface and lifecycle decision](decisions/0002-declarative-composition.md) · [Graph semantics](authority-graph.md) · [Security boundary](security-model.md)

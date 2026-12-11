@@ -2,48 +2,57 @@
 
 > Explicit authority. Inspectable composition. Enforceable execution.
 
-SUNDER is an experimental Linux CLI for examining how a component binding changes the authority of an extension. A plugin with no storage grant can still influence a protected host resource by calling a service. Version 0.1.0 lets you inspect that route, exercise it and remove either edge to observe the effect.
+SUNDER 0.2.0 is an experimental Linux CLI for reviewing untrusted extensions and their dependencies. An extension can influence a protected resource even when its own write is denied. SUNDER explains how that becomes possible, using the same validated composition to select guest providers and authorize actual writes.
 
 ```text
-plugin ── record-sample(u16) ──► storage ── granted put ──► host KV
-   └────────────── direct put ───────────── denied by broker
+plugin ──record-sample──► relay ──record-sample──► storage ──grant──► protected-kv
 ```
 
-## Run the experiment
+A schema 1 manifest selects local artifacts. This minimal inspection-only composition works beside the manifests in examples/:
 
-Use Linux with rustup, a native C linker and access to the Rust distribution and Cargo registry on the first build. From the repository root:
+```toml
+schema-version = 1
+name = "single"
+[components.recorder]
+artifact = "../../target/wasm32-wasip2/release/sunder_storage.wasm"
+capabilities = ["protected-kv"]
+```
+
+The [multi-hop manifest](examples/multi-hop/sunder.toml) adds an entrypoint, two consumers and two explicit bindings. Instance names identify policy principals, including when several instances use the same file.
+
+## Try it
+
+Use Linux, rustup, a native C linker and registry access or cached build dependencies. Run from the checkout root.
 
 ```sh
 rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy --target wasm32-wasip2
 scripts/build-guests.sh
-cargo build --release --locked
-target/release/sunder inspect
-target/release/sunder demo
+rustup run 1.100.1 cargo build --release --locked
+target/release/sunder validate examples/multi-hop/sunder.toml
+target/release/sunder inspect examples/multi-hop/sunder.toml --component relay
+target/release/sunder inspect examples/multi-hop/sunder.toml --format json
+target/release/sunder explain examples/multi-hop/sunder.toml plugin protected-kv
+target/release/sunder run examples/multi-hop/sunder.toml
+rustup run 1.100.1 cargo test --locked
 ```
 
-The default demo prints:
+Observed multi-hop execution:
 
 ```text
-Initialized storage and plugin in separate stores.
-Direct plugin write denied. Protected map unchanged.
-plugin -> storage.record-sample(42) -> protected-kv: authorized
-Storage receipt: 100042. Protected map: {7: 100042}
+Call: plugin -> relay.record-sample
+Call: relay -> storage.record-sample
+Protected write by plugin: denied
+Protected write by storage: authorized
+Guest result: 100042
+Protected map: {7: 100042}
 ```
 
-Compare a denied operation with a missing import:
+Compare `sunder demo` with `sunder demo --revoke-grant`. Removing the grant leaves the map empty. `sunder demo --remove-binding` fails validation before any guest starts. Inspection compiles components and checks their actual interfaces without instantiating them.
 
-```sh
-target/release/sunder demo --revoke-grant
-target/release/sunder demo --remove-binding
-cargo test --locked
-```
+## Scope
 
-Both flags also work with `inspect`. Inspection reads the built-in policy and requires no guest artifacts. The demo verifies the broker's observations before reporting success. Each run starts with an empty map.
+The host supports a synchronous scalar WIT service, a mediated numeric key-value operation and acyclic execution. Paths describe potential influence. A service controls which operations it exposes and when it uses a grant. Local files can change between invocations. Comprehensive budgets, production isolation evidence and immutable artifact identity remain open.
 
-## Status and direction
+v0.1 established execution feasibility. v0.2 adds declarative composition and explanations. v0.3 covers execution contracts, v0.4 hardening and v0.5 public alpha delivery. [Roadmap](docs/roadmap.md) · [Vision](docs/vision.md)
 
-The implemented experiment has two Rust guests, a single WIT service binding and one host capability. The artifacts are local files chosen by the operator. Production isolation, resource budgets, behavioral analysis and artifact identity verification remain open. The proposed distinction is the ability to review authority changes across a composition. The current example establishes feasibility for a single route.
-
-v0.2 will explore declarative composition and authority analysis, v0.3 execution contracts, v0.4 hardening and v0.5 a public alpha. [Roadmap](docs/roadmap.md) · [Vision](docs/vision.md)
-
-Read the [architecture](docs/architecture.md), [security model](docs/security-model.md) and [development workflow](docs/development.md) for implementation details. The [prior-art comparison](docs/prior-art.md) and [feasibility assessment](docs/feasibility.md) explain the case for further work.
+[Manifest](docs/manifest.md) · [CLI](docs/cli.md) · [Authority graph](docs/authority-graph.md) · [Architecture](docs/architecture.md) · [Security model](docs/security-model.md) · [Development](docs/development.md) · [Prior art](docs/prior-art.md) · [Feasibility](docs/feasibility.md)
