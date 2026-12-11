@@ -232,3 +232,38 @@ fn validation_and_inspection_do_not_run_initializers() {
         "{error}"
     );
 }
+
+#[test]
+fn direct_and_indirect_grants_are_independent_in_execution() {
+    let both = MULTI.replace(
+        "[components.plugin]",
+        "[components.plugin]\ncapabilities = ['protected-kv']",
+    );
+    let fixture = Fixture::new(&both);
+    let composition = Composition::load(&fixture.path).unwrap();
+    let report = Graph::from_composition(&composition)
+        .authority("plugin")
+        .unwrap();
+    assert_eq!(report.direct_grants, ["protected-kv"]);
+    assert_eq!(report.potential_indirect[0].holder, "storage");
+    let outcome = execute(composition, 42).unwrap();
+    assert_eq!(
+        outcome.observations.values,
+        BTreeMap::from([(7, 100042), (99, 9000)])
+    );
+    assert_eq!(
+        outcome.observations.attempts,
+        [("plugin".into(), true), ("storage".into(), true)]
+    );
+
+    let revoked = Fixture::new(&MULTI.replace("capabilities = [\"protected-kv\"]", ""));
+    let composition = Composition::load(&revoked.path).unwrap();
+    let graph = Graph::from_composition(&composition);
+    for id in ["plugin", "relay"] {
+        assert!(graph.authority(id).unwrap().potential_indirect.is_empty());
+    }
+    let outcome = execute(composition, 42).unwrap();
+    assert!(outcome.receipt.is_none());
+    assert!(outcome.observations.values.is_empty());
+    assert_eq!(outcome.observations.calls.len(), 2);
+}

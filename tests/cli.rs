@@ -105,3 +105,23 @@ fn unexpected_guest_trap_is_failure() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("unreachable"));
 }
+
+#[test]
+fn inspection_only_manifest_with_relative_symlink() {
+    use std::{fs, os::unix::fs::symlink, path::Path};
+    let dir = tempfile::tempdir().unwrap();
+    let artifact = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("target/wasm32-wasip2/release/sunder_storage.wasm");
+    symlink(artifact, dir.path().join("provider.wasm")).unwrap();
+    let manifest = dir.path().join("sunder.toml");
+    fs::write(&manifest, "schema-version=1\nname='one'\n[components.recorder]\nartifact='provider.wasm'\ncapabilities=['protected-kv']").unwrap();
+    let path = manifest.to_str().unwrap();
+    let out = cli(&["explain", path, "recorder", "protected-kv"]);
+    assert!(out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("recorder --[direct grant]--> protected-kv")
+    );
+    let out = cli(&["run", path]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("requires an entrypoint"));
+}
