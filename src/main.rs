@@ -5,17 +5,24 @@ use std::{
     process::ExitCode,
 };
 use sunder::{
+    artifact::Digest,
     authority::{Authority, Graph, Witness},
     composition::Composition,
+    contract::{Contract, Verified},
+    diff::Diff,
     manifest::{Binding, WRITE},
-    runtime::execute,
+    runtime::{Outcome, execute},
 };
 use wasmtime::{Result, bail, ensure, error::Context};
 
 const HELP: &str = "Usage: sunder validate MANIFEST
        sunder inspect [MANIFEST] [--component ID] [--format text|json]
        sunder explain MANIFEST COMPONENT CAPABILITY
-       sunder run MANIFEST
+       sunder lock MANIFEST [--output FILE] [--force]
+       sunder verify MANIFEST [--lockfile FILE] [--expect-contract DIGEST]
+       sunder run MANIFEST [--locked [--lockfile FILE] [--expect-contract DIGEST]]
+       sunder inspect-lock FILE
+       sunder diff PREVIOUS CANDIDATE [--format text|json] [--check]
        sunder demo [--revoke-grant|--remove-binding]
        sunder --help | --version";
 
@@ -118,7 +125,11 @@ fn inspect(args: &[&str]) -> Result<()> {
 }
 
 fn run_manifest(path: &Path) -> Result<()> {
-    let result = execute(Composition::load(path)?, 42)?;
+    show_outcome(execute(Composition::load(path)?, 42)?);
+    Ok(())
+}
+
+fn show_outcome(result: Outcome) {
     for (caller, provider) in result.observations.calls {
         println!("Call: {caller} -> {provider}.record-sample");
     }
@@ -135,16 +146,106 @@ fn run_manifest(path: &Path) -> Result<()> {
             .map_or_else(|| "error".into(), |n| n.to_string())
     );
     println!("Protected map: {:?}", result.observations.values);
-    Ok(())
 }
 
-fn run(args: &[&str]) -> Result<()> {
+// Extract options in any order. Reject duplicates, missing values and leftovers.
+fn flag(args: &mut Vec<&str>, key: &str) -> bool {
+    if let Some(i) = args.iter().position(|v| *v == key) {
+        args.remove(i);
+        true
+    } else {
+        false
+    }
+}
+fn value<'a>(args: &mut Vec<&'a str>, key: &str) -> Result<Option<&'a str>> {
+    let Some(i) = args.iter().position(|v| *v == key) else {
+        return Ok(None);
+    };
+    args.remove(i);
+    ensure!(
+        args.get(i).is_some_and(|v| !v.starts_with("--")),
+        "missing value for {key}"
+    );
+    Ok(Some(args.remove(i)))
+}
+fn finish(args: &[&str]) -> Result<()> {
+    ensure!(args.is_empty(), "unexpected or duplicate options {args:?}");
+    Ok(())
+}
+fn lock_path(path: &str, override_path: Option<&str>) -> PathBuf {
+    override_path.map_or_else(
+        || Path::new(path).with_file_name("sunder.lock"),
+        PathBuf::from,
+    )
+}
+fn run(args: &[&str]) -> Result<ExitCode> {
     match args {
         ["--help" | "-h"] => println!("{HELP}"),
         ["--version" | "-V"] => println!("sunder {}", env!("CARGO_PKG_VERSION")),
         ["validate", path] => println!("Validated {}", Composition::load(path)?.name()),
         ["inspect", rest @ ..] => inspect(rest)?,
+        ["lock", path, options @ ..] => {
+            let mut options = options.to_vec();
+            let output = lock_path(path, value(&mut options, "--output")?);
+            let force = flag(&mut options, "--force");
+            finish(&options)?;
+            let contract = Contract::from_composition(&Composition::load(path)?)?;
+            contract.write(&output, force)?;
+            println!("Generated {} in {}", contract.id(), output.display());
+        }
         ["run", path] => run_manifest(Path::new(path))?,
+        [cmd @ ("verify" | "run"), path, options @ ..] => {
+            let mut options = options.to_vec();
+            if *cmd == "run" {
+                ensure!(
+                    flag(&mut options, "--locked"),
+                    "contract options require --locked"
+                );
+            }
+            let file = lock_path(path, value(&mut options, "--lockfile")?);
+            let pin = value(&mut options, "--expect-contract")?
+                .map(|s| Digest::try_from(s.to_owned()).map_err(wasmtime::Error::msg))
+                .transpose()?;
+            finish(&options)?;
+            let expected = Contract::read(&file)?;
+            let verified = Verified::verify(Path::new(path), &expected, pin.as_ref())?;
+            println!("Verified {}", expected.id());
+            if *cmd == "run" {
+                show_outcome(verified.execute()?);
+            }
+        }
+        ["inspect-lock", path] => {
+            let lock = Contract::read(Path::new(path))?;
+            println!(
+                "Offline contract {}\n{}",
+                lock.id(),
+                serde_json::to_string_pretty(&lock)?
+            );
+            let graph = lock.graph();
+            for id in graph.components() {
+                for w in graph.authority(id)?.potential_indirect {
+                    println!("Potential indirect authority for {id}: {}", w.capability);
+                    witness(&w);
+                }
+            }
+        }
+        ["diff", previous, candidate, options @ ..] => {
+            let mut options = options.to_vec();
+            let check = flag(&mut options, "--check");
+            let format = value(&mut options, "--format")?.unwrap_or("text");
+            finish(&options)?;
+            let previous = Contract::read(Path::new(previous))?;
+            let candidate = Contract::read(Path::new(candidate))?;
+            let diff = Diff::compare(&previous, &candidate);
+            match format {
+                "json" => println!("{}", serde_json::to_string_pretty(&diff)?),
+                "text" => print!("{diff}"),
+                _ => bail!("unknown diff format {format}"),
+            }
+            if check && !diff.changes.is_empty() {
+                return Ok(ExitCode::from(2));
+            }
+        }
         ["demo", flags @ ..] if flags.len() <= 1 => {
             run_manifest(&example(flags.first().copied())?)?
         }
@@ -170,7 +271,7 @@ fn run(args: &[&str]) -> Result<()> {
         }
         _ => bail!("{HELP}"),
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 
 fn main() -> ExitCode {
@@ -180,7 +281,7 @@ fn main() -> ExitCode {
         .map(|s| s.to_str().context("arguments must be UTF-8"))
         .collect();
     match args.and_then(|a| run(&a)) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(e) => {
             eprintln!("sunder: {e:#}");
             ExitCode::FAILURE

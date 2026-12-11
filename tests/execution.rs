@@ -267,3 +267,48 @@ fn direct_and_indirect_grants_are_independent_in_execution() {
     assert!(outcome.observations.values.is_empty());
     assert_eq!(outcome.observations.calls.len(), 2);
 }
+
+#[test]
+fn verified_execution_retains_exact_compatible_provider() {
+    use sunder::contract::{Contract, Verified};
+    let artifacts = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/wasm32-wasip2/release");
+    let fixture = Fixture::wasm(
+        MULTI,
+        "storage",
+        &fs::read(artifacts.join("sunder_storage.wasm")).unwrap(),
+    );
+    let approved = Contract::from_composition(&Composition::load(&fixture.path).unwrap()).unwrap();
+    let verified = Verified::verify(&fixture.path, &approved, Some(approved.id())).unwrap();
+    fs::copy(
+        artifacts.join("sunder_storage_alt.wasm"),
+        fixture.dir.path().join("test.wasm"),
+    )
+    .unwrap();
+    assert_eq!(
+        verified.execute().unwrap().observations.values,
+        BTreeMap::from([(7, 100042)])
+    );
+    let error = Verified::verify(&fixture.path, &approved, None)
+        .err()
+        .unwrap();
+    assert!(format!("{error:#}").contains("artifact mismatch for storage"));
+    let candidate = Contract::from_composition(&Composition::load(&fixture.path).unwrap()).unwrap();
+    assert_ne!(candidate.id(), approved.id());
+    let diff = sunder::diff::Diff::compare(&approved, &candidate);
+    assert!(matches!(
+        diff.changes.as_slice(),
+        [sunder::diff::Change::Artifact {
+            component: "storage",
+            ..
+        }]
+    ));
+    assert_eq!(
+        Verified::verify(&fixture.path, &candidate, None)
+            .unwrap()
+            .execute()
+            .unwrap()
+            .observations
+            .values,
+        BTreeMap::from([(8, 200042)])
+    );
+}

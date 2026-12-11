@@ -226,12 +226,12 @@ impl Verified {
             .collect();
         let policy = Composition::load_inner(path, Some(&pins))?;
         let actual = Contract::from_composition(&policy)?;
-        ensure!(
-            expected.payload() == actual.payload(),
-            "contract mismatch: expected {}, actual {}",
-            expected.id(),
-            actual.id()
-        );
+        if expected.payload() != actual.payload() {
+            wasmtime::bail!(
+                "contract mismatch\n{}",
+                crate::diff::Diff::compare(expected, &actual)
+            );
+        }
         Ok(Self(policy))
     }
     pub fn execute(self) -> Result<Outcome> {

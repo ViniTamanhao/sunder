@@ -1,11 +1,11 @@
 [workspace]
 resolver = "3"
-members = [".", "components/plugin", "components/storage", "components/relay"]
+members = [".", "components/plugin", "components/storage", "components/relay", "components/storage-alt"]
 default-members = ["."]
 
 [package]
 name = "sunder"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 publish = false
 

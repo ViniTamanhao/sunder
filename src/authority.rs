@@ -57,14 +57,27 @@ impl<'a> Graph<'a> {
     }
 
     pub fn authority(&self, id: &str) -> Result<Authority<'a>> {
-        let (&origin, &direct_grants) = self
+        let (&component, &direct_grants) = self
             .grants
             .get_key_value(id)
             .with_context(|| format!("unknown component {id}"))?;
+        let mut shortest = BTreeMap::new();
+        for w in self.holder_witnesses(component) {
+            shortest.entry(w.capability).or_insert(w);
+        }
+        Ok(Authority {
+            component,
+            direct_grants,
+            potential_indirect: shortest.into_values().collect(),
+        })
+    }
+
+    // BFS discovery order preserves the existing shortest-witness tie breaker.
+    pub(crate) fn holder_witnesses(&self, origin: &'a str) -> Vec<Witness<'a>> {
         // Seed with edges so that a nonempty cycle back to the origin counts as indirect.
         let mut queue = VecDeque::new();
         let mut parents = BTreeMap::new();
-        let mut witnesses = BTreeMap::new();
+        let mut witnesses = Vec::new();
         let expand = |node: &str,
                       queue: &mut VecDeque<&'a str>,
                       parents: &mut BTreeMap<&'a str, &'a Binding>| {
@@ -79,32 +92,26 @@ impl<'a> Graph<'a> {
         expand(origin, &mut queue, &mut parents);
         while let Some(holder) = queue.pop_front() {
             for capability in self.grants[holder] {
-                witnesses.entry(capability).or_insert_with(|| {
-                    let mut bindings = Vec::new();
-                    let mut at = holder;
-                    loop {
-                        let edge = parents[at];
-                        bindings.push(edge);
-                        at = &edge.consumer;
-                        if at == origin {
-                            break;
-                        }
+                let mut bindings = Vec::new();
+                let mut at = holder;
+                loop {
+                    let edge = parents[at];
+                    bindings.push(edge);
+                    at = &edge.consumer;
+                    if at == origin {
+                        break;
                     }
-                    bindings.reverse();
-                    Witness {
-                        capability,
-                        holder,
-                        bindings,
-                    }
+                }
+                bindings.reverse();
+                witnesses.push(Witness {
+                    capability,
+                    holder,
+                    bindings,
                 });
             }
             expand(holder, &mut queue, &mut parents);
         }
-        Ok(Authority {
-            component: origin,
-            direct_grants,
-            potential_indirect: witnesses.into_values().collect(),
-        })
+        witnesses
     }
 }
 

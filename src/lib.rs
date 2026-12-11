@@ -4,5 +4,6 @@ pub mod authority;
 mod broker;
 pub mod composition;
 pub mod contract;
+pub mod diff;
 pub mod manifest;
 pub mod runtime;
