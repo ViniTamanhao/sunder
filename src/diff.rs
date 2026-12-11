@@ -44,6 +44,7 @@ pub enum Change<'a> {
         component: &'a str,
         capability: &'a str,
         added: bool,
+        candidate_indirect_holders: Vec<&'a str>,
     },
     Indirect {
         component: &'a str,
@@ -170,6 +171,8 @@ impl<'a> Diff<'a> {
                     },
                 );
             }
+            let mut before = group(old_graph.holder_witnesses(component));
+            let mut after = group(new_graph.holder_witnesses(component));
             let gx = x.map_or(&[][..], |i| i.grants.as_slice());
             let gy = y.map_or(&[][..], |i| i.grants.as_slice());
             for capability in gx.iter().chain(gy).collect::<BTreeSet<_>>() {
@@ -185,12 +188,16 @@ impl<'a> Diff<'a> {
                             component,
                             capability,
                             added,
+                            candidate_indirect_holders: after
+                                .get(capability.as_str())
+                                .into_iter()
+                                .flatten()
+                                .map(|w| w.holder)
+                                .collect(),
                         },
                     );
                 }
             }
-            let mut before = group(old_graph.holder_witnesses(component));
-            let mut after = group(new_graph.holder_witnesses(component));
             for capability in union(&before, &after) {
                 let previous = before.remove(capability).unwrap_or_default();
                 let candidate = after.remove(capability).unwrap_or_default();
@@ -282,11 +289,22 @@ impl Display for Diff<'_> {
                     component,
                     capability,
                     added,
-                } => writeln!(
-                    f,
-                    "Direct grant {} {component} -> {capability}",
-                    if *added { "added" } else { "removed" }
-                )?,
+                    candidate_indirect_holders,
+                } => {
+                    write!(
+                        f,
+                        "Direct grant {} {component} -> {capability}",
+                        if *added { "added" } else { "removed" }
+                    )?;
+                    if !candidate_indirect_holders.is_empty() {
+                        write!(
+                            f,
+                            " (candidate indirect holders: {})",
+                            candidate_indirect_holders.join(", ")
+                        )?;
+                    }
+                    writeln!(f)?;
+                }
                 Change::Binding {
                     previous,
                     candidate,

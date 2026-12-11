@@ -1,0 +1,48 @@
+{
+  "contract_id": "sha256:a3496df1f49b7f4763f35d3d46b36c92d6f86061047f8c93c18e617b8c9be309",
+  "contract": {
+    "schema_version": 1,
+    "canonicalization_version": 1,
+    "manifest_schema_version": 1,
+    "adapter": "sunder-scalar-v1",
+    "wasmtime": "51.0.1",
+    "composition": "multi-hop",
+    "entrypoint": {
+      "component": "plugin",
+      "export": "run"
+    },
+    "components": [
+      {
+        "id": "plugin",
+        "artifact_digest": "sha256:463aec8dfc93b39759ec61d0abccf191bf599418fef78cf13179981c2e9e4ef1",
+        "grants": []
+      },
+      {
+        "id": "relay",
+        "artifact_digest": "sha256:de94375ab09f2a8611460cd5db7b05152531f9be2ce453e22df325c06aab3fa7",
+        "grants": []
+      },
+      {
+        "id": "storage",
+        "artifact_digest": "sha256:da4f74570e3d0bcf83f64fa6af536ddf3c67825e2f3cda784855d92e44bf6536",
+        "grants": [
+          "protected-kv"
+        ]
+      }
+    ],
+    "bindings": [
+      {
+        "consumer": "plugin",
+        "import": "sunder:demo/storage@0.1.0",
+        "provider": "relay",
+        "export": "sunder:demo/storage@0.1.0"
+      },
+      {
+        "consumer": "relay",
+        "import": "sunder:demo/storage@0.1.0",
+        "provider": "storage",
+        "export": "sunder:demo/storage@0.1.0"
+      }
+    ]
+  }
+}
