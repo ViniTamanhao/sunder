@@ -856,8 +856,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "sunder-preview"
+version = "0.5.0"
+dependencies = [
+ "dlmalloc",
+ "wit-bindgen",
+]
+
+[[package]]
+name = "sunder-recorder"
+version = "0.5.0"
+dependencies = [
+ "dlmalloc",
+ "wit-bindgen",
+]
+
+[[package]]
 name = "sunder-relay"
 version = "0.3.0"
+dependencies = [
+ "dlmalloc",
+ "wit-bindgen",
+]
+
+[[package]]
+name = "sunder-sensor"
+version = "0.5.0"
 dependencies = [
  "dlmalloc",
  "wit-bindgen",

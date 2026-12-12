@@ -26,3 +26,14 @@ world relay {
     import storage;
     export storage;
 }
+
+// Convert a raw ADC sample to a whole moisture percentage.
+world sensor {
+    import storage;
+    export run: func(sample: u16) -> result<u32>;
+}
+
+// Dry-run sink with no host imports.
+world preview {
+    export storage;
+}

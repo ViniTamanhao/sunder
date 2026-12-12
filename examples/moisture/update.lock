@@ -1,0 +1,61 @@
+{
+  "contract_id": "sha256:619c8600de4baa2d690346e60b79af034c01e505b5c04297a1c9a75711829045",
+  "contract": {
+    "schema_version": 2,
+    "canonicalization_version": 2,
+    "manifest_schema_version": 1,
+    "adapter": "sunder-scalar-bounded-v3",
+    "wasmtime": "51.0.1",
+    "composition": "moisture",
+    "entrypoint": {
+      "component": "sensor",
+      "export": "run"
+    },
+    "components": [
+      {
+        "id": "sensor",
+        "artifact_digest": "sha256:c63bb09b5d8daadd2bde5216c9093d693abe5c0376ba6b71581007cf81016945",
+        "grants": [],
+        "allocation": {
+          "fuel": 5000,
+          "memory_bytes": 2097152,
+          "table_elements": 2048
+        }
+      },
+      {
+        "id": "sink",
+        "artifact_digest": "sha256:b032c757f43d182d0ac1fe4c25efb9b46c7249cc42fc2daadd58be2157d19bd4",
+        "grants": [
+          "protected-kv"
+        ],
+        "allocation": {
+          "fuel": 5000,
+          "memory_bytes": 2097152,
+          "table_elements": 2048
+        }
+      }
+    ],
+    "bindings": [
+      {
+        "consumer": "sensor",
+        "import": "sunder:demo/storage@0.1.0",
+        "provider": "sink",
+        "export": "sunder:demo/storage@0.1.0"
+      }
+    ],
+    "resources": {
+      "fuel": 10000,
+      "memory_bytes": 4194304,
+      "table_elements": 4096,
+      "memories_per_store": 4,
+      "tables_per_store": 4,
+      "instances_per_store": 16,
+      "max_host_calls": 2,
+      "max_component_calls": 1,
+      "max_call_depth": 1,
+      "max_observations": 128,
+      "max_protected_entries": 1,
+      "deadline_ms": 2000
+    }
+  }
+}

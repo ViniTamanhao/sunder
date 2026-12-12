@@ -1,0 +1,26 @@
+schema-version = 1
+name = "moisture"
+
+[entrypoint]
+component = "sensor"
+export = "run"
+
+[components.sensor]
+artifact = "../../target/wasm32-wasip2/release/sunder_sensor.wasm"
+
+[components.sink]
+artifact = "../../target/wasm32-wasip2/release/sunder_preview.wasm"
+
+[[bindings]]
+consumer = "sensor"
+import = "sunder:demo/storage@0.1.0"
+provider = "sink"
+export = "sunder:demo/storage@0.1.0"
+
+[resources]
+fuel = 10000
+memory_bytes = 4194304
+max_component_calls = 1
+max_call_depth = 1
+max_protected_entries = 1
+max_host_calls = 1

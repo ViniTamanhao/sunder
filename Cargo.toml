@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = [".", "components/plugin", "components/storage", "components/relay", "components/storage-alt"]
+members = [".", "components/plugin", "components/storage", "components/relay", "components/storage-alt", "components/sensor", "components/preview", "components/recorder"]
 default-members = ["."]
 
 [package]
