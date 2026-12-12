@@ -585,3 +585,124 @@ fn bulk_interruption_is_observed_before_protected_write() {
         );
     }
 }
+
+#[test]
+fn post_return_fuel_and_malformed_results() {
+    let post = guest("(func (export \"post\") (param i32) (loop br 0))", "").replace(
+        "(memory (core memory $i \"mem\"))",
+        "(memory (core memory $i \"mem\")) (post-return (core func $i \"post\"))",
+    );
+    let v = run(
+        &fixture(&post, &format!("{BASE}[resources]\nfuel=10000")),
+        "fuel",
+    );
+    assert_eq!(v["execution"]["phase"], "entrypoint");
+    assert!(v["execution"]["receipt"].is_null());
+    for wat in [
+        guest("", "i32.const 0 i32.const 2 i32.store8"),
+        guest("", "").replace("i32.const 0))", "i32.const 65536))"),
+    ] {
+        let v = run(&fixture(&wat, BASE), "runtime_error");
+        assert!(v["execution"]["receipt"].is_null());
+        assert_eq!(v["execution"]["protected_entries"], 0);
+    }
+}
+
+#[test]
+fn maximum_depth_and_recursive_guest() {
+    let mut manifest = BASE.to_string();
+    for n in 1..=6 {
+        let provider = format!("node{n}");
+        let consumer = if n == 1 {
+            "a".to_string()
+        } else {
+            format!("node{}", n - 1)
+        };
+        let artifact = if n == 6 { "leaf.wasm" } else { "relay.wasm" };
+        manifest += &format!(
+            "[components.{provider}]\nartifact='{artifact}'\n[[bindings]]\nconsumer='{consumer}'\nprovider='{provider}'\nimport='sunder:demo/storage@0.1.0'\nexport='sunder:demo/storage@0.1.0'\n"
+        );
+    }
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    fs::write(p.join("sunder.toml"), manifest).unwrap();
+    for (role, file) in [("plugin", "a"), ("relay", "relay"), ("storage", "leaf")] {
+        fs::copy(
+            format!("target/wasm32-wasip2/release/sunder_{role}.wasm"),
+            p.join(format!("{file}.wasm")),
+        )
+        .unwrap();
+    }
+    let v = run(&d, "");
+    assert_eq!(v["usage"]["peak_depth"], 6);
+    let leaf = include_str!("fixtures/trapping-storage.wat")
+        .replace(
+            "(func (export \"record\")",
+            "(func $deep call $deep) (func (export \"record\")",
+        )
+        .replace("unreachable", "call $deep unreachable");
+    fs::write(p.join("leaf.wasm"), wat::parse_str(leaf).unwrap()).unwrap();
+    let v = run(&d, "wasm_stack");
+    assert_eq!(v["usage"]["peak_depth"], 6);
+    assert_eq!(v["execution"]["component"], "node6");
+}
+
+#[test]
+fn large_wasm_backtrace_is_bounded() {
+    let name = "deep".repeat(100);
+    let module = format!(
+        "(func ${name} (param i32) local.get 0 i32.eqz if unreachable end local.get 0 i32.const 1 i32.sub call ${name})"
+    );
+    let wat = guest(&module, &format!("i32.const 120 call ${name}"));
+    let d = fixture(&wat, BASE);
+    let out = cli(d.path(), &["run", "sunder.toml"], 1);
+    let diagnostic = String::from_utf8(out.stderr).unwrap();
+    assert!(diagnostic.contains("guest_trap"));
+    assert!(diagnostic.contains("backtrace"));
+    assert!(
+        (8192..8400).contains(&diagnostic.len()),
+        "length {}",
+        diagnostic.len()
+    );
+}
+
+#[test]
+fn empty_caller_balance_blocks_initializer_and_delegation() {
+    let start = one_put("")
+        .replace(
+            "(func (export \"run\") (param i32) (result i32) (local $n i32)",
+            "(func $start",
+        )
+        .replace(
+            "i32.const 16))",
+            " ) (start $start) (func (export \"run\") (param i32) (result i32) i32.const 16))",
+        );
+    let d = fixture(
+        &start,
+        &format!("{BASE}capabilities=['protected-kv']\n[resources]\nfuel=5"),
+    );
+    let v = run(&d, "fuel");
+    assert_eq!(v["execution"]["phase"], "initialization");
+    assert_eq!(v["usage"]["host_attempts"], 1);
+    assert_eq!(v["execution"]["protected_entries"], 0);
+    let service = include_str!("fixtures/repeat.wat").replace("(loop", "(block");
+    let manifest = format!(
+        r#"{BASE}
+[components.a.resources]
+fuel=2
+[components.b]
+artifact='{}/target/wasm32-wasip2/release/sunder_storage.wasm'
+capabilities=['protected-kv']
+[[bindings]]
+consumer='a'
+provider='b'
+import='sunder:demo/storage@0.1.0'
+export='sunder:demo/storage@0.1.0'
+"#,
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let v = run(&fixture(&service, &manifest), "fuel");
+    assert_eq!(v["usage"]["component_attempts"], 1);
+    assert_eq!(v["usage"]["peak_depth"], 0);
+    assert_eq!(v["execution"]["protected_entries"], 0);
+}
