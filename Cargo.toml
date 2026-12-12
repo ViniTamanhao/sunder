@@ -23,3 +23,7 @@ debug = 0
 
 [dev-dependencies]
 wat = "1"
+
+[[bench]]
+name = "measure"
+harness = false
