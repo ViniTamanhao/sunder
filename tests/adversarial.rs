@@ -358,3 +358,82 @@ fn inputs() {
     fs::write(&path, many).unwrap();
     reject("bad", "exceeds");
 }
+
+#[test]
+fn engine_declared_maxima() {
+    let memory = guest("", "i32.const 1 memory.grow drop")
+        .replace("(export \"mem\") 1", "(export \"mem\") 1 1");
+    let table = guest(
+        "(table 1 1 funcref)",
+        "ref.null func i32.const 1 table.grow 0 drop",
+    );
+    for (wat, reason) in [(memory, "memory_allocation"), (table, "table_allocation")] {
+        let v = run(&fixture(&wat, BASE), reason);
+        assert_eq!(v["execution"]["phase"], "entrypoint");
+    }
+}
+
+#[test]
+fn contract_resource_validation_and_mixed_changes() {
+    let d = fixture(&guest("", ""), BASE);
+    let p = d.path();
+    let lock = |file: &str| cli(p, &["lock", "sunder.toml", "--output", file], 0);
+    lock("trusted");
+    for (policy, reason) in [
+        (
+            "[components.a.resources]\nfuel=1000001",
+            "outside store share",
+        ),
+        (
+            "[components.a.resources]\ntable_elements=1",
+            "unknown field",
+        ),
+        ("[components.ghost.resources]\nfuel=1", "artifact"),
+        ("[resources]\nmemories_per_store=9", "memories_per_store"),
+        ("[resources]\nmax_call_depth=7", "max_call_depth"),
+        ("[resources]\ndeadline_ms=30001", "deadline_ms"),
+        ("[resources]\nmemory_bytes='2 MiB'", "invalid type"),
+        ("[resources]\nmax_host_calls=0", "max_host_calls"),
+        (
+            "[components.b]\nartifact='a.wasm'\n[resources]\nfuel=1",
+            "outside store share",
+        ),
+    ] {
+        fs::write(p.join("sunder.toml"), format!("{BASE}{policy}")).unwrap();
+        let out = cli(p, &["validate", "sunder.toml"], 1);
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(reason),
+            "{out:?}"
+        );
+    }
+    for policy in [
+        "[components.a.resources]\nfuel=100",
+        "[resources]\ndeadline_ms=100",
+        "[resources]\nmax_host_calls=2000",
+    ] {
+        fs::write(p.join("sunder.toml"), format!("{BASE}{policy}")).unwrap();
+        let out = cli(
+            p,
+            &["run", "sunder.toml", "--locked", "--lockfile", "trusted"],
+            1,
+        );
+        assert!(String::from_utf8_lossy(&out.stderr).contains("contract mismatch"));
+    }
+    fs::write(
+        p.join("sunder.toml"),
+        format!("{BASE}capabilities=['protected-kv']\n[resources]\nmax_host_calls=2000"),
+    )
+    .unwrap();
+    lock("mixed");
+    let out = cli(p, &["diff", "trusted", "mixed", "--format", "json"], 0);
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        v["classifications"],
+        serde_json::json!(["authority_expansion", "resource_limits_relaxed"])
+    );
+    let mut v: Value = serde_json::from_slice(&fs::read(p.join("trusted")).unwrap()).unwrap();
+    v["contract"]["components"][0]["allocation"]["fuel"] = 1000001.into();
+    fs::write(p.join("invalid"), serde_json::to_vec(&v).unwrap()).unwrap();
+    let out = cli(p, &["inspect-lock", "invalid"], 1);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("outside store share"));
+}
