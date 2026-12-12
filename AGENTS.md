@@ -1,6 +1,6 @@
 # Working on SUNDER
 
-SUNDER v0.4.1 investigates contract-bound resource enforcement. Keep the Linux host in src/,
+SUNDER v0.5.0 is a Linux public alpha. Keep the Linux host in src/,
 independent guests in components/, WIT in wit/, examples in examples/, real
 execution tests in tests/ and design evidence in docs/. Verify embedding APIs
 against official documentation and the selected crate source. Review features
@@ -23,8 +23,8 @@ compilation, workspace formatting, native and guest Clippy, tests and native
 release build. Reproduce security regressions with real guests. Synchronize
 examples, specifications and measured results. Keep future hardening separate.
 
-Use descriptive conventional commits directly on main for v0.4.1. Decide the
-branch and review policy separately for v0.5. Do not push without authorization.
+Use descriptive conventional commits directly on main for v0.5.0. Verify each
+commit. Do not push or publish without authorization.
 
 Resource budgets are cumulative across the invocation and must not be replenished by delegation.
 Unauthorized and failed operations may consume host resources and must be accounted for.
