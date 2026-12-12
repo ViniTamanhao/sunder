@@ -168,3 +168,39 @@ fn inspection_only_manifest_with_relative_symlink() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("requires an entrypoint"));
 }
+
+#[test]
+fn locked_sample_is_invocation_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("approved");
+    let lock = file.to_str().unwrap();
+    let manifest = "examples/multi-hop/sunder.toml";
+    assert!(cli(&["lock", manifest, "--output", lock]).status.success());
+    let mut identity = None;
+    for n in [0, 42, 65535] {
+        let out = cli(&[
+            "run",
+            manifest,
+            "--locked",
+            "--lockfile",
+            lock,
+            "--sample",
+            &n.to_string(),
+            "--format",
+            "json",
+        ]);
+        assert!(out.status.success());
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(v["execution"]["receipt"], 100000 + n);
+        assert!(v["contract_id"].is_string());
+        assert_eq!(
+            identity.get_or_insert(v["contract_id"].clone()),
+            &v["contract_id"]
+        );
+    }
+    for bad in ["65536", "-1", "+2", "1.2", "", "000000"] {
+        let out = cli(&["run", "missing", "--locked", "--sample", bad]);
+        assert!(!out.status.success() && out.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("--sample requires"));
+    }
+}

@@ -297,7 +297,8 @@ fn classify(e: &wasmtime::Error) -> &'static str {
         None => "runtime_error",
     }
 }
-pub(crate) fn invoke(composition: Composition, sample: u16) -> Execution {
+/// Development only. Use Verified::report_with_sample for reviewed compositions.
+pub fn invoke(composition: Composition, sample: u16) -> Execution {
     let resources = composition.manifest.resources.clone();
     let allocations = composition.allocations.clone();
     let Some(entry) = composition.entrypoint().cloned() else {

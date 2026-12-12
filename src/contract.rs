@@ -19,7 +19,8 @@ use wasmtime::{Result, ensure, error::Context};
 const DOMAIN: &[u8] = b"SUNDER/contract/1\0";
 const ADAPTER: &str = "sunder-scalar-v1";
 const PREVIOUS: &str = "sunder-scalar-bounded-v1";
-const BOUNDED: &str = "sunder-scalar-bounded-v2";
+const FIXED_SAMPLE: &str = "sunder-scalar-bounded-v2";
+const BOUNDED: &str = "sunder-scalar-bounded-v3";
 const ENGINE: &str = "51.0.1";
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,7 +90,7 @@ impl Payload {
         ensure!(
             matches!(
                 (self.schema_version, self.adapter.as_str()),
-                (1, ADAPTER) | (2, PREVIOUS | BOUNDED)
+                (1, ADAPTER) | (2, PREVIOUS | FIXED_SAMPLE | BOUNDED)
             ),
             "unsupported adapter semantics {}",
             self.adapter
@@ -309,7 +310,11 @@ impl Verified {
         Ok(Self(policy))
     }
     pub fn report(self) -> crate::runtime::Execution {
-        crate::runtime::invoke(self.0, 42)
+        self.report_with_sample(42)
+    }
+    /// Consume this verified preparation once with an invocation-specific input.
+    pub fn report_with_sample(self, sample: u16) -> crate::runtime::Execution {
+        crate::runtime::invoke(self.0, sample)
     }
     pub fn execute(self) -> Result<Outcome> {
         execute(self.0, 42)
@@ -349,11 +354,18 @@ mod tests {
             serde_json::to_vec(old.payload()).unwrap(),
             include_bytes!("../tests/fixtures/canonical-v2.json")
         );
-        let current =
+        let fixed =
             Contract::parse(include_bytes!("../tests/fixtures/single-bounded-v2.lock")).unwrap();
         assert_eq!(
-            serde_json::to_vec(current.payload()).unwrap(),
+            serde_json::to_vec(fixed.payload()).unwrap(),
             include_bytes!("../tests/fixtures/canonical-bounded-v2.json")
+        );
+        assert!(Verified::verify(&path, &fixed, None).is_err());
+        let current =
+            Contract::parse(include_bytes!("../tests/fixtures/single-bounded-v3.lock")).unwrap();
+        assert_eq!(
+            serde_json::to_vec(current.payload()).unwrap(),
+            include_bytes!("../tests/fixtures/canonical-bounded-v3.json")
         );
         assert!(Verified::verify(&path, &old, None).is_err());
         let diff = crate::diff::Diff::compare(&old, &current);

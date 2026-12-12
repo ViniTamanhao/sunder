@@ -12,7 +12,7 @@ use sunder::{
     contract::{Contract, Verified},
     diff::Diff,
     manifest::{Binding, WRITE},
-    runtime::{Outcome, run_unlocked},
+    runtime::{Outcome, invoke, run_unlocked},
 };
 use wasmtime::{Result, bail, ensure, error::Context};
 
@@ -21,7 +21,7 @@ const HELP: &str = "Usage: sunder validate MANIFEST
        sunder explain MANIFEST COMPONENT CAPABILITY
        sunder lock MANIFEST [--output FILE] [--force]
        sunder verify MANIFEST [--lockfile FILE] [--expect-contract DIGEST]
-       sunder run MANIFEST [--locked [--lockfile FILE] [--expect-contract DIGEST]] [--format text|json]
+       sunder run MANIFEST [--sample U16] [--locked [--lockfile FILE] [--expect-contract DIGEST]] [--format text|json]
        sunder inspect-lock FILE
        sunder diff PREVIOUS CANDIDATE [--format text|json] [--check]
        sunder demo [--revoke-grant|--remove-binding]
@@ -252,7 +252,7 @@ fn run(args: &[&str]) -> Result<ExitCode> {
         [cmd @ ("verify" | "run"), path, options @ ..] => {
             let flags: &[&str] = if *cmd == "run" { &["--locked"] } else { &[] };
             let keys: &[&str] = if *cmd == "run" {
-                &["--lockfile", "--expect-contract", "--format"]
+                &["--lockfile", "--expect-contract", "--format", "--sample"]
             } else {
                 &["--lockfile", "--expect-contract"]
             };
@@ -263,13 +263,19 @@ fn run(args: &[&str]) -> Result<ExitCode> {
                 "unknown execution format"
             );
             let json = format == "json";
+            let raw = options.get("--sample").copied().unwrap_or("42");
+            let sample = raw
+                .parse::<u16>()
+                .ok()
+                .filter(|_| raw.len() <= 5 && raw.bytes().all(|b| b.is_ascii_digit()))
+                .context("--sample requires 1 to 5 decimal digits in 0..=65535")?;
             if *cmd == "run" && !options.contains_key("--locked") {
                 ensure!(
                     !options.contains_key("--lockfile")
                         && !options.contains_key("--expect-contract"),
                     "contract options require --locked"
                 );
-                return display_run(run_unlocked(Composition::load(path)?), None, json);
+                return display_run(invoke(Composition::load(path)?, sample), None, json);
             }
             let file = lock_path(path, options.get("--lockfile").copied());
             let pin = options
@@ -283,7 +289,11 @@ fn run(args: &[&str]) -> Result<ExitCode> {
                 println!("Verified {}", expected.id());
             }
             if *cmd == "run" {
-                return display_run(verified.report(), Some(expected.id()), json);
+                return display_run(
+                    verified.report_with_sample(sample),
+                    Some(expected.id()),
+                    json,
+                );
             }
         }
         ["inspect-lock", path] => {
