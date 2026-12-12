@@ -15,6 +15,8 @@ pub const WRITE: &str = "protected-kv";
 pub(crate) struct Manifest {
     pub(crate) schema_version: u32,
     pub name: String,
+    #[serde(default)]
+    pub resources: crate::resources::Limits,
     pub components: BTreeMap<String, Declaration>,
     #[serde(default)]
     pub bindings: Vec<Binding>,
@@ -25,6 +27,8 @@ pub(crate) struct Manifest {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Declaration {
     pub artifact: PathBuf,
+    #[serde(default)]
+    pub resources: crate::resources::Overrides,
     #[serde(default)]
     pub capabilities: Vec<String>,
 }
@@ -87,7 +91,10 @@ impl Manifest {
         );
         ensure!(self.components.len() <= 32, "too many components");
         ensure!(self.bindings.len() <= 32, "too many bindings");
+        self.resources.validate()?;
         for (id, decl) in &self.components {
+            self.resources
+                .allocate(self.components.len(), &decl.resources)?;
             ensure!(identifier(id), "invalid component identity {id:?}");
             let mut seen = BTreeSet::new();
             for cap in &decl.capabilities {
@@ -161,6 +168,23 @@ impl Manifest {
                 initialized.insert(id);
                 order.push(id.to_owned());
             }
+        }
+        let mut depths = BTreeMap::new();
+        for id in &order {
+            let depth = if let Some(provider) = providers.get(id.as_str()) {
+                depths
+                    .get(provider)
+                    .copied()
+                    .ok_or_else(|| wasmtime::format_err!("invalid provider order"))?
+                    + 1u64
+            } else {
+                0
+            };
+            ensure!(
+                depth <= crate::resources::DEPTH,
+                "topology exceeds call depth ceiling"
+            );
+            depths.insert(id.as_str(), depth);
         }
         Ok(order)
     }

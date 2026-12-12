@@ -7,4 +7,5 @@ pub mod contract;
 pub mod diff;
 mod input;
 pub mod manifest;
+pub mod resources;
 pub mod runtime;

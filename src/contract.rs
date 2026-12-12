@@ -18,6 +18,7 @@ use wasmtime::{Result, ensure, error::Context};
 
 const DOMAIN: &[u8] = b"SUNDER/contract/1\0";
 const ADAPTER: &str = "sunder-scalar-v1";
+const BOUNDED: &str = "sunder-scalar-bounded-v1";
 const ENGINE: &str = "51.0.1";
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,6 +27,8 @@ pub(crate) struct Instance {
     pub id: String,
     pub artifact_digest: Digest,
     pub grants: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allocation: Option<crate::resources::Allocation>,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +43,8 @@ pub(crate) struct Payload {
     pub entrypoint: Option<Entry>,
     pub components: Vec<Instance>,
     pub bindings: Vec<Binding>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resources: Option<crate::resources::Limits>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -56,7 +61,11 @@ pub struct Contract(Envelope);
 
 impl Payload {
     fn identity(&self) -> Result<Digest> {
-        let mut bytes = DOMAIN.to_vec();
+        let mut bytes = if self.schema_version == 1 {
+            DOMAIN.to_vec()
+        } else {
+            b"SUNDER/contract/2\0".to_vec()
+        };
         serde_json::to_writer(&mut bytes, self)?;
         Ok(Digest::hash(&bytes))
     }
@@ -71,11 +80,18 @@ impl Payload {
 
     fn normalize_and_validate(&mut self) -> Result<()> {
         ensure!(
-            self.schema_version == 1 && self.canonicalization_version == 1,
+            matches!(self.schema_version, 1 | 2)
+                && self.canonicalization_version == self.schema_version
+                && self.resources.is_some() == (self.schema_version == 2),
             "unsupported contract schema or canonicalization version"
         );
         ensure!(
-            self.adapter == ADAPTER,
+            self.adapter
+                == if self.schema_version == 1 {
+                    ADAPTER
+                } else {
+                    BOUNDED
+                },
             "unsupported adapter semantics {}",
             self.adapter
         );
@@ -92,6 +108,10 @@ impl Payload {
         for instance in &self.components {
             // Offline topology checks use the manifest rules and never resolve locators.
             let decl = Declaration {
+                resources: crate::resources::Overrides {
+                    fuel: instance.allocation.as_ref().map(|a| a.fuel),
+                    memory_bytes: instance.allocation.as_ref().map(|a| a.memory_bytes),
+                },
                 artifact: PathBuf::new(),
                 capabilities: instance.grants.clone(),
             };
@@ -102,6 +122,7 @@ impl Payload {
             );
         }
         let declarations = Manifest {
+            resources: self.resources.clone().unwrap_or_default(),
             schema_version: self.manifest_schema_version,
             name: self.composition.clone(),
             entrypoint: self.entrypoint.clone(),
@@ -110,6 +131,18 @@ impl Payload {
         };
         declarations.validate_declarations()?;
         declarations.provider_order()?;
+        for i in &self.components {
+            let d = declarations
+                .components
+                .get(&i.id)
+                .context("missing declaration")?;
+            let effective = self
+                .resources
+                .as_ref()
+                .map(|r| r.allocate(self.components.len(), &d.resources))
+                .transpose()?;
+            ensure!(i.allocation == effective, "invalid allocation for {}", i.id);
+        }
         Ok(())
     }
 }
@@ -154,14 +187,22 @@ impl Contract {
                         .context("missing prepared artifact")?
                         .clone(),
                     grants: decl.capabilities.clone(),
+                    allocation: Some(
+                        policy
+                            .allocations
+                            .get(id)
+                            .context("missing allocation")?
+                            .clone(),
+                    ),
                 })
             })
             .collect::<Result<_>>()?;
         let mut contract = Payload {
-            schema_version: 1,
-            canonicalization_version: 1,
+            resources: Some(policy.manifest.resources.clone()),
+            schema_version: 2,
+            canonicalization_version: 2,
             manifest_schema_version: policy.manifest.schema_version,
-            adapter: ADAPTER.into(),
+            adapter: BOUNDED.into(),
             wasmtime: ENGINE.into(),
             composition: policy.name().into(),
             entrypoint: policy.entrypoint().cloned(),
@@ -254,13 +295,11 @@ impl Verified {
             "incompatible execution profile: expected Wasmtime {}, host {ENGINE}",
             expected.payload().wasmtime
         );
-        let pins = expected
-            .payload()
-            .components
-            .iter()
-            .map(|c| (c.id.as_str(), &c.artifact_digest))
-            .collect();
-        let policy = Composition::load_inner(path, Some(&pins))?;
+        ensure!(
+            expected.payload().schema_version == 2,
+            "legacy contract is inspection-only; generate and review a separate candidate.lock"
+        );
+        let policy = Composition::load_inner(path, Some(expected.payload()))?;
         let actual = Contract::from_composition(&policy)?;
         if expected.payload() != actual.payload() {
             wasmtime::bail!(
@@ -303,11 +342,16 @@ mod tests {
             "schema-version=1\nname='single'\n[components.one]\nartifact='empty.wasm'",
         )
         .unwrap();
+        let current = Contract::parse(include_bytes!("../tests/fixtures/single-v2.lock")).unwrap();
+        assert_eq!(
+            serde_json::to_vec(current.payload()).unwrap(),
+            include_bytes!("../tests/fixtures/canonical-v2.json")
+        );
         assert_eq!(
             Contract::from_composition(&Composition::load(&path).unwrap())
                 .unwrap()
                 .id(),
-            lock.id()
+            current.id()
         );
     }
     #[test]
@@ -427,10 +471,12 @@ mod tests {
                 composition: "multi-cap".into(),
                 entrypoint: None,
                 components: vec![Instance {
+                    allocation: None,
                     id: "one".into(),
                     artifact_digest: Digest::hash(b""),
                     grants: grants.iter().map(|s| (*s).into()).collect(),
                 }],
+                resources: None,
                 bindings: vec![],
             };
             payload.normalize_order();

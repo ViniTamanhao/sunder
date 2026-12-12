@@ -457,4 +457,30 @@ export = "sunder:demo/storage@0.1.0"
         outcome.observations.values,
         BTreeMap::from([(1, 100), (4, 400), (11, 105)])
     );
+
+    use sunder::contract::{Contract, Verified};
+    let locked = || {
+        let expected = Contract::from_composition(&Composition::load(&manifest).unwrap()).unwrap();
+        Verified::verify(&manifest, &expected, None)
+            .unwrap()
+            .execute()
+    };
+    assert_eq!(
+        locked().unwrap().observations.calls,
+        outcome.observations.calls
+    );
+    let base = fs::read_to_string(&manifest).unwrap();
+    for id in ["aaa", "ccc"] {
+        fs::write(
+            &manifest,
+            format!("{base}\n[components.{id}.resources]\nfuel=1"),
+        )
+        .unwrap();
+        let e = locked().unwrap_err();
+        assert_eq!(
+            e.downcast_ref::<wasmtime::Trap>(),
+            Some(&wasmtime::Trap::OutOfFuel),
+            "{e:#}"
+        );
+    }
 }

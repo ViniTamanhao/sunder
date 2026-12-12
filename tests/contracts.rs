@@ -322,7 +322,7 @@ fn structural_errors_and_profile_compatibility() {
         .strip_suffix('}')
         .unwrap()
         .replace("51.0.1", "51.0.2");
-    let id = Digest::hash(&[b"SUNDER/contract/1\0", payload.as_bytes()].concat());
+    let id = Digest::hash(&[b"SUNDER/contract/2\0", payload.as_bytes()].concat());
     fs::write(
         p.0.path().join("engine.lock"),
         format!(r#"{{"contract_id":"{id}","contract":{payload}}}"#),
@@ -530,7 +530,7 @@ fn diff_json_classifications_cover_all_change_categories() {
         .strip_suffix('}')
         .unwrap()
         .replace("51.0.1", "51.0.2");
-    let id = Digest::hash(&[b"SUNDER/contract/1\0", payload.as_bytes()].concat());
+    let id = Digest::hash(&[b"SUNDER/contract/2\0", payload.as_bytes()].concat());
     fs::write(
         p.0.path().join("engine.lock"),
         format!(r#"{{"contract_id":"{id}","contract":{payload}}}"#),

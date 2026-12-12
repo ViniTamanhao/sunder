@@ -228,6 +228,13 @@ pub fn execute(composition: Composition, sample: u16) -> Result<Outcome> {
                 provider,
             },
         );
+        store.set_fuel(
+            policy
+                .allocations
+                .get(id)
+                .context("missing allocation")?
+                .fuel,
+        )?;
         let instance = checked
             .pre
             .instantiate(&mut store)
