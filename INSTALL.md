@@ -1,6 +1,6 @@
 # Installing the Linux evaluation build
 
-This local x86-64 GNU/Linux bundle includes a dynamically linked executable, two example compositions, their recorded contracts, three guests and a standalone Rust starter. It has no public download yet. Until a license is chosen, keep it private. Check the origin of both files independently. Matching checksums detect corruption and cannot authenticate the publisher.
+This local x86-64 GNU/Linux bundle includes a dynamically linked executable, two example compositions, their recorded contracts, three guests and a standalone Rust starter. It has no public download yet. SUNDER uses the MIT license. Check the origin of both files independently. Matching checksums detect corruption and cannot authenticate the publisher.
 
 From the directory containing the archive and checksum, use a new empty extraction directory on a compatible system with glibc and libgcc.
 

@@ -1,7 +1,13 @@
 # Security policy
 
-0.5.0 is the current experimental review target. There is no supported production line or backport commitment. Treat authorization bypass, unapproved execution, privilege exposure and failures of documented bounds as security concerns. Use ordinary issues for non-sensitive defects.
+## Report a vulnerability privately
 
-No private reporting channel has been confirmed. Before public release a maintainer must enable and test private vulnerability reporting and document how to reach it. Until then, withhold sensitive details and request private contact without disclosing the issue publicly. In private, include revision, platform, minimal inputs, expected boundary and observed effect. Redact sensitive data.
+Use [Report a vulnerability](https://github.com/ViniTamanhao/sunder/security/advisories/new) while signed in to GitHub. You can also open the repository’s [Security tab](https://github.com/ViniTamanhao/sunder/security) and choose **Report a vulnerability**. If the form is unavailable, keep sensitive details private and request a secure contact without disclosing the issue.
 
-Trust the host, its dependencies, OS, selected contract and its delivery. A hash gives content identity only. Protect all preparation, including inspection and lock generation, with an external process boundary for hostile inputs. Native compiler costs, scheduling delays, metadata allocations, side channels and misuse by an authorized guest remain risks. A path to a grant is a possible influence. Effects may precede failure. This alpha is unsuitable for production multi-tenant hosting.
+Include the revision, platform, minimal reproducer, expected boundary and observed result. Remove credentials and personal data. Please coordinate disclosure with the maintainer. Reserve public issues for ordinary defects and questions.
+
+## Scope
+
+The experimental 0.5.0 alpha is the current review target. There is no production support or backport commitment. Report authorization bypasses, execution of unapproved code in locked mode, unintended host access and violations of documented resource limits.
+
+Trust the host, its dependencies, OS, selected contract and delivery channel. A digest establishes content identity only. Isolate hostile input before parsing or compiling it, including during inspection and lock generation. Guest limits leave native compiler work, process memory and scheduling delays outside their guarantees. Authorized guests can misuse a grant. Earlier effects can survive a later failure. Avoid production and multi-tenant use.

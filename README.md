@@ -94,6 +94,6 @@ The alpha supports one synchronous scalar service per consumer and one protected
 
 ## Development and license
 
-Run `scripts/check.sh` for local verification and `scripts/release.sh` to prepare a private Linux bundle. See [contributing](CONTRIBUTING.md) and [changes](CHANGELOG.md).
+Run `scripts/check.sh` for local verification and `scripts/release.sh` to prepare a Linux archive. See [contributing](CONTRIBUTING.md) and [changes](CHANGELOG.md).
 
-The repository has no project license. Public distribution awaits a maintainer decision.
+SUNDER is released under the [MIT License](LICENSE). Third-party dependencies retain their own licenses.
