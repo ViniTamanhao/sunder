@@ -265,6 +265,21 @@ impl Contract {
     pub fn id(&self) -> &Digest {
         &self.0.contract_id
     }
+    /// Recorded invocation limits. Format 1 has no resource declaration.
+    pub fn resources(&self) -> Option<&crate::resources::Limits> {
+        self.payload().resources.as_ref()
+    }
+
+    /// Recorded share for an instance, absent for unknown IDs and format 1.
+    pub fn allocation(&self, id: &str) -> Option<&crate::resources::Allocation> {
+        self.payload()
+            .components
+            .iter()
+            .find(|c| c.id == id)?
+            .allocation
+            .as_ref()
+    }
+
     pub(crate) fn payload(&self) -> &Payload {
         &self.0.contract
     }

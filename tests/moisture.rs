@@ -7,6 +7,17 @@ use sunder::{
 };
 
 #[test]
+fn review_limits_without_executing_guests() {
+    let old = Contract::parse(include_bytes!("fixtures/single.lock")).unwrap();
+    assert!(old.resources().is_none());
+    assert!(old.allocation("one").is_none());
+    let current = Contract::read(Path::new("examples/moisture/update.lock")).unwrap();
+    assert_eq!(current.resources().unwrap().max_host_calls, 2);
+    assert_eq!(current.allocation("sensor").unwrap().fuel, 5000);
+    assert!(current.allocation("unknown").is_none());
+}
+
+#[test]
 fn preview_and_explicit_adoption() {
     let dir = Path::new("examples/moisture");
     let preview = Contract::read(&dir.join("sunder.lock")).unwrap();
