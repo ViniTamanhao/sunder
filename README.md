@@ -1,28 +1,71 @@
 # SUNDER
 
-**Explicit authority. Inspectable composition. Enforceable execution.**
+**Make software authority reviewable.**
 
-SUNDER is an experimental Linux CLI and Rust library for reviewing and running WebAssembly components. It shows how a dependency change can affect access to a host resource, then verifies the approved binaries, connections, grants and resource limits before any guest starts.
+SUNDER is a security-first toolkit for composing, inspecting and executing WebAssembly components. It shows what each component can do directly, what it could influence through dependencies, and how those relationships change in an update. Before locked execution, SUNDER verifies the approved composition identity and execution policy.
 
-## Why review the connections?
+*Explicit authority. Inspectable composition. Enforceable execution.*
 
-A vendor supplies a soil-moisture sensor extension. You want its calibration algorithm to run without direct access to your controller’s state. Today the extension submits readings to a preview service. Tomorrow an updated service can write them into the controller’s map.
+## What changed if the sensor still returns 50%?
 
-The extension’s own permissions stayed empty. Even inside an isolated process, the choice of service changes what the extension can influence.
+A greenhouse controller uses a vendor’s sensor extension to convert a raw reading into soil moisture. The extension sends the percentage to a preview service. An update replaces that service with a recorder that writes to a protected host map.
 
 ```text
-sensor  ── record-sample(percent) ──▶  sink  ── protected-kv ──▶  host map
-no direct grant                       recorder only             per invocation
+sensor ── record-sample(50) ──▶ sink
+                                 ├─ preview  → returns 50
+                                 └─ recorder → returns 50 and writes slot 1
 ```
 
-SUNDER traces that route. At runtime the host checks the actual writer’s grant. A route describes possible influence and never authorizes an operation.
+Both versions run inside the same application boundary. The sensor still has **no direct write grant**. Yet the new dependency lets it influence a write. Reviewing only the sensor’s permission list would miss that change.
+
+SUNDER uses the same composition to explain this path, compare a proposed update and enforce the selection at runtime. Its host checks the actual writer’s grant on each operation.
 
 ## Quickstart
 
-The **0.5.0 alpha candidate** is available for local evaluation. There is no published binary. From an [extracted evaluation bundle](INSTALL.md), try the recorder with no Rust toolchain installed.
+Build the experimental **0.5.0 alpha** from source on x86-64 GNU/Linux. You’ll need Git, rustup, a native C linker and initial network access. The checkout pins Rust 1.100.1 and the Wasm target. If you already have a matching archive, follow [installation](INSTALL.md) to skip compilation.
 
 ```sh
-./sunder run moisture/update.toml --locked --lockfile moisture/update.lock --sample 2000
+git clone https://github.com/ViniTamanhao/sunder.git
+cd sunder
+rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy --target wasm32-wasip2
+scripts/build-guests.sh
+scripts/native-release.sh
+export PATH="$PWD/target/release:$PATH"
+cd examples/moisture
+sunder run sunder.toml --locked --sample 2000
+```
+
+The preview returns `Guest result: 50` and `Protected map: {}`. The sample is a 12-bit sensor reading. The supplied lock approves the example binaries and policy. If verification fails, keep the lock and [investigate the difference](docs/tutorials/review.md).
+
+## Review the recorder update
+
+Stay in the moisture directory. Trace the proposed route to the map, then compare the two contracts offline.
+
+```sh
+sunder explain update.toml sensor protected-kv
+sunder diff sunder.lock update.lock
+```
+
+The diff identifies the replacement `sink` by its old and new SHA-256 digests. It also reports these changes.
+
+```text
+Resource invocation max_host_calls: 1 => 2 (relaxed)
+Potential indirect sensor / protected-kv: unreachable => sensor -> sink -> protected-kv
+Direct grant added sink -> protected-kv
+```
+
+The host counts one service call and one write. The [recorder](components/recorder/src/lib.rs) chooses slot 1, but its grant allows **any numeric key**. Decide whether the sink should have that authority.
+
+Try the update against the original approval. This command deliberately exits 1 before any guest starts.
+
+```sh
+sunder run update.toml --locked --sample 2000
+```
+
+After reviewing the update, select its contract explicitly.
+
+```sh
+sunder run update.toml --locked --lockfile update.lock --sample 2000
 ```
 
 ```text
@@ -33,67 +76,20 @@ Guest result: 50
 Protected map: {1: 50}
 ```
 
-The example maps a 12-bit reading of 2000 to 50% moisture. The recorder chooses slot 1. Each run starts with an empty map.
+For your own updates, [create a separate candidate](docs/tutorials/review.md). Use `sunder diff PREVIOUS CANDIDATE --check` in CI to flag any contract change, including a replacement with identical permissions.
 
-**From source** on x86-64 Linux with rustup, a native linker and initial registry access, run these commands from the checkout.
+## What locked execution verifies
 
-```sh
-rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy --target wasm32-wasip2
-scripts/build-guests.sh
-cargo build --release --locked
-export PATH="$PWD/target/release:$PATH"
-cd examples/moisture
-sunder run update.toml --locked --lockfile update.lock --sample 2000
-```
+A TOML manifest names component instances, typed bindings, grants and resource limits. A JSON execution contract records the effective policy, execution profile and exact binary digests. SUNDER checks the whole composition against a trusted record, then runs the same prepared components in separate Wasmtime stores. Initialization and delegated calls consume the invocation budget.
 
-If local bytes differ, preserve the supplied lock and [review the build](docs/tutorials/review.md). Use only trusted inputs here. For untrusted artifacts, [contain preparation too](docs/guides/deployment.md).
+**Security scope.** The alpha supports one synchronous scalar service per consumer and an in-memory map that resets on each run. Reachability describes possible influence. A digest establishes identity without proving authorship or safety. Guest limits leave native compilation and overall process memory exposed. [Isolate hostile inputs](docs/guides/deployment.md) before validation, inspection or execution. Avoid production and multi-tenant use.
 
-## Review a dependency update
+## Explore and contribute
 
-Continue in the moisture directory with `sunder` on PATH. Inspect the new route and compare the two recorded compositions offline.
+- [Documentation index](docs/README.md) · [CLI reference](docs/cli.md) · [Security model](docs/security-model.md)
+- [Build your own component](docs/tutorials/component.md) · [Embed SUNDER in Rust](docs/guides/embedding.md)
+- [Contribute](CONTRIBUTING.md) · [Report a vulnerability privately](SECURITY.md) · [Changelog](CHANGELOG.md)
 
-```sh
-sunder explain update.toml sensor protected-kv
-sunder diff sunder.lock update.lock
-```
+From the checkout root, `scripts/check.sh` verifies the project and `scripts/release.sh` prepares and tests a Linux archive. Neither publishes a release.
 
-The diff includes a replacement artifact digest for `sink` and these changes.
-
-```text
-Resource invocation max_host_calls: 1 => 2 (relaxed)
-Potential indirect sensor / protected-kv: unreachable => sensor -> sink -> protected-kv
-Direct grant added sink -> protected-kv
-```
-
-One service call plus one write now requires two mediated attempts. Decide whether to allow the sink to write **any** numeric key, even though this implementation uses only key 1. Selecting the preview lock for this update fails verification. [Try both decisions](docs/tutorials/review.md).
-
-## How it works
-
-```text
-TOML + local components → validate and prepare → inspect authority
-                                   │
-                                   └─ generate JSON contract → review and retain
-                                                                     │
-current components + manifest → check against trusted contract ◀────┘
-                                   │
-                                   └─ execute retained components in separate stores
-```
-
-Wasmtime checks typed interfaces. SUNDER hashes the exact bytes it compiles and binds the effective resource policy to the contract. Initialization and delegated calls spend the same invocation budget. Changing the input changes the work, while the reviewed composition stays fixed.
-
-## Documentation
-
-- [Build your first independent component](docs/tutorials/component.md)
-- [Embed verified execution in Rust](docs/guides/embedding.md)
-- [Review changes in CI](docs/guides/deployment.md) and [read the CLI reference](docs/cli.md)
-- [Documentation index](docs/README.md) · [Security model](docs/security-model.md) · [Evaluation](docs/feasibility.md)
-
-## Status and security
-
-The alpha supports one synchronous scalar service per consumer and one protected, invocation-local map. It exposes no general WASI services. Reachability is conservative. A digest cannot establish authorship or safe behavior. Guest quotas leave compiler work and process memory outside their boundary. Avoid production or multi-tenant use. [Security reporting](SECURITY.md)
-
-## Development and license
-
-Run `scripts/check.sh` for local verification and `scripts/release.sh` to prepare a Linux archive. See [contributing](CONTRIBUTING.md) and [changes](CHANGELOG.md).
-
-SUNDER is released under the [MIT License](LICENSE). Third-party dependencies retain their own licenses.
+SUNDER uses the [MIT License](LICENSE). See [third-party notices](THIRD_PARTY.md) for dependency terms.
