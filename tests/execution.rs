@@ -484,3 +484,24 @@ export = "sunder:demo/storage@0.1.0"
         );
     }
 }
+
+#[test]
+fn repeated_invocations_have_independent_ledgers() {
+    use sunder::runtime::run_unlocked;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sunder.toml");
+    let base = MULTI.replace(
+        "../../target",
+        concat!(env!("CARGO_MANIFEST_DIR"), "/target"),
+    );
+    for max in [2, 4, 2, 4] {
+        fs::write(&path, format!("{base}\n[resources]\nmax_host_calls={max}")).unwrap();
+        let report = run_unlocked(Composition::load(&path).unwrap());
+        assert_eq!(report.failure, (max == 2).then_some("max_host_calls"));
+        assert_eq!(report.protected_entries, usize::from(max == 4));
+        assert_eq!(
+            report.observations.usage.host_attempts,
+            if max == 2 { 3 } else { 4 }
+        );
+    }
+}

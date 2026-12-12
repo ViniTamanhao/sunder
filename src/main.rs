@@ -204,7 +204,14 @@ fn display_run(
 ) -> Result<ExitCode> {
     let failed = execution.failure.is_some();
     if json {
-        let report = serde_json::json!({"schema_version":1,"mode":if contract.is_some(){"locked"}else{"unlocked"},"contract_id":contract,"status":if failed{"terminated"}else{"completed"},"execution":execution,"usage":execution.observations.usage});
+        let report = serde_json::json!({
+            "schema_version": 1,
+            "mode": if contract.is_some() {"locked"} else {"unlocked"},
+            "contract_id": contract,
+            "status": if failed {"terminated"} else {"completed"},
+            "execution": execution,
+            "usage": execution.observations.usage
+        });
         println!("{report}");
     } else {
         if let Some(reason) = execution.failure {
@@ -350,7 +357,8 @@ fn main() -> ExitCode {
     match args.and_then(|a| run(&a)) {
         Ok(code) => code,
         Err(e) => {
-            eprintln!("sunder: {e:#}");
+            let message = format!("{e:#}");
+            eprintln!("sunder: {}", message.chars().take(8192).collect::<String>());
             ExitCode::FAILURE
         }
     }

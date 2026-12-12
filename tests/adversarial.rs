@@ -224,3 +224,125 @@ export='sunder:demo/storage@0.1.0'
         }
     }
 }
+
+#[test]
+fn migration_and_preflight() {
+    let d = fixture(&guest("", ""), BASE);
+    let p = d.path();
+    let lock = |file: &str| cli(p, &["lock", "sunder.toml", "--output", file], 0);
+    lock("trusted");
+    fs::write(
+        p.join("sunder.toml"),
+        format!("{BASE}[resources]\nfuel=1000000"),
+    )
+    .unwrap();
+    lock("equivalent");
+    assert_eq!(
+        fs::read(p.join("trusted")).unwrap(),
+        fs::read(p.join("equivalent")).unwrap()
+    );
+    fs::write(p.join("sunder.toml"),format!("{BASE}[resources]\nfuel=2000000\ndeadline_ms=1000\n[components.a.resources]\nmemory_bytes=65536")).unwrap();
+    lock("candidate");
+    fs::remove_file(p.join("a.wasm")).unwrap();
+    let reject = cli(
+        p,
+        &["run", "sunder.toml", "--locked", "--lockfile", "trusted"],
+        1,
+    );
+    assert!(String::from_utf8_lossy(&reject.stderr).contains("resource policy"));
+    let diff = || cli(p, &["diff", "trusted", "candidate", "--format", "json"], 0).stdout;
+    let bytes = diff();
+    assert_eq!(bytes, diff());
+    let result: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(result["schema_version"], 2);
+    assert_eq!(
+        result["classifications"],
+        serde_json::json!(["resource_limits_relaxed", "resource_limits_tightened"])
+    );
+    assert_eq!(result["changes"].as_array().unwrap().len(), 4);
+    fs::write(p.join("legacy"), include_bytes!("fixtures/single.lock")).unwrap();
+    let err = cli(p, &["verify", "sunder.toml", "--lockfile", "legacy"], 1);
+    assert!(String::from_utf8_lossy(&err.stderr).contains("inspection-only"));
+    let diff = cli(p, &["diff", "legacy", "candidate"], 0);
+    let text = String::from_utf8(diff.stdout).unwrap();
+    for term in ["schema 1", "schema 2", "unrecorded", "Component added"] {
+        assert!(text.contains(term));
+    }
+}
+#[test]
+fn inputs() {
+    let d = fixture("(component)", BASE);
+    let p = d.path();
+    let reject = |name: &str, reason: &str| {
+        let out = cli(p, &["validate", name], 1);
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(reason),
+            "{out:?}"
+        );
+    };
+    let path = p.join("bad");
+    fs::File::create(&path).unwrap().set_len(65537).unwrap();
+    reject("bad", "exceeds");
+    reject(".", "regular file");
+    fs::File::create(&path).unwrap().set_len(262145).unwrap();
+    assert!(
+        String::from_utf8_lossy(&cli(p, &["inspect-lock", "bad"], 1).stderr).contains("exceeds")
+    );
+    assert!(
+        Command::new("mkfifo")
+            .arg(p.join("pipe"))
+            .status()
+            .unwrap()
+            .success()
+    );
+    reject("pipe", "regular file");
+    for (input, reason) in [
+        ("fuel=0", "fuel"),
+        ("fuel=-1", "invalid"),
+        ("fuel=1000000001", "fuel"),
+        ("fuel=18446744073709551616", "expected u64"),
+        ("unknown=1", "unknown field"),
+    ] {
+        fs::write(&path, format!("{BASE}[resources]\n{input}")).unwrap();
+        reject("bad", reason);
+    }
+    let mut manifest = BASE.to_string();
+    for i in 0..32 {
+        manifest += &format!("[components.c{i}]\nartifact='a.wasm'\n");
+    }
+    fs::write(&path, manifest).unwrap();
+    reject("bad", "too many components");
+    let edge = "[[bindings]]\nconsumer='a'\nprovider='a'\nimport='x'\nexport='x'\n";
+    fs::write(&path, format!("{BASE}{}", edge.repeat(33))).unwrap();
+    reject("bad", "too many bindings");
+    let mut chain = BASE.to_string();
+    for i in 0..8 {
+        chain += &format!("[components.c{i}]\nartifact='a.wasm'\n");
+    }
+    for i in 0..7 {
+        chain += &format!(
+            "[[bindings]]\nconsumer='c{i}'\nprovider='c{}'\nimport='sunder:demo/storage@0.1.0'\nexport='sunder:demo/storage@0.1.0'\n",
+            i + 1
+        );
+    }
+    fs::write(&path, chain).unwrap();
+    reject("bad", "depth ceiling");
+    fs::File::create(p.join("a.wasm"))
+        .unwrap()
+        .set_len((4 << 20) + 1)
+        .unwrap();
+    reject("sunder.toml", "exceeds");
+    // A valid large custom section repeated under distinct identities.
+    let bytes = wat::parse_str(format!(
+        "(component (@custom \"pad\" \"{}\"))",
+        "x".repeat(3500000)
+    ))
+    .unwrap();
+    fs::write(p.join("a.wasm"), bytes).unwrap();
+    let mut many = String::from("schema-version=1\nname='many'\n");
+    for i in 0..5 {
+        many += &format!("[components.c{i}]\nartifact='a.wasm'\n");
+    }
+    fs::write(&path, many).unwrap();
+    reject("bad", "exceeds");
+}

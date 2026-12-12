@@ -130,22 +130,27 @@ impl<'a> Diff<'a> {
             );
         }
         macro_rules! compare_fields {
- ($component:expr,$left:expr,$right:expr,$($field:ident),+)=>{{
- let left=$left;let right=$right;
- $(
- let previous=left.map(|l|l.$field);
- let candidate=right.map(|r|r.$field);
- if previous!=candidate{
- let classification=match (previous,candidate){
- (Some(x),Some(y)) if x<y=>ResourceLimitsRelaxed,
- (Some(_),Some(_))=>ResourceLimitsTightened,
- _=>ResourcePolicyChanged,
- };
- diff.add(classification,Change::Resource{component:$component,field:stringify!($field),previous,candidate,classification});
- }
- )+
- }}
- }
+            ($component:expr, $left:expr, $right:expr, $($field:ident),+) => {{
+                let left = $left;
+                let right = $right;
+                $(
+                    let previous = left.map(|l| l.$field);
+                    let candidate = right.map(|r| r.$field);
+                    if previous != candidate {
+                        let classification = match (previous, candidate) {
+                            (Some(x), Some(y)) if x < y => ResourceLimitsRelaxed,
+                            (Some(_), Some(_)) => ResourceLimitsTightened,
+                            _ => ResourcePolicyChanged,
+                        };
+                        diff.add(classification, Change::Resource {
+                            component: $component,
+                            field: stringify!($field),
+                            previous, candidate, classification,
+                        });
+                    }
+                )+
+            }}
+        }
         compare_fields!(
             None,
             a.resources.as_ref(),
@@ -186,9 +191,6 @@ impl<'a> Diff<'a> {
         if a.composition != b.composition {
             diff.add(
                 CompositionIdentity,
-                ResourceLimitsRelaxed,
-                ResourceLimitsTightened,
-                ResourcePolicyChanged,
                 Change::Composition {
                     previous: &a.composition,
                     candidate: &b.composition,
