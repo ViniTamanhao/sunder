@@ -7,7 +7,6 @@ use crate::{
 };
 use std::{
     collections::BTreeMap,
-    fs,
     path::Path,
     sync::{Arc, Mutex},
 };
@@ -114,9 +113,13 @@ pub(crate) fn prepare(
     path: &Path,
     manifest: &Manifest,
     expected: Option<&Digest>,
+    remaining: &mut usize,
 ) -> Result<Prepared> {
-    let bytes =
-        fs::read(path).context("reading artifact (build guests with scripts/build-guests.sh)")?;
+    let bytes = crate::input::read(path, crate::input::ARTIFACT.min(*remaining))
+        .context("reading artifact (build guests with scripts/build-guests.sh)")?;
+    *remaining = remaining
+        .checked_sub(bytes.len())
+        .context("aggregate artifact budget")?;
     let digest = Digest::hash(&bytes);
     if let Some(pin) = expected {
         ensure!(

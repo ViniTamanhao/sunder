@@ -46,7 +46,8 @@ pub struct Entry {
 }
 
 fn identifier(id: &str) -> bool {
-    id.starts_with(|c: char| c.is_ascii_lowercase())
+    id.len() <= 64
+        && id.starts_with(|c: char| c.is_ascii_lowercase())
         && id
             .bytes()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
@@ -84,6 +85,8 @@ impl Manifest {
             !self.components.is_empty(),
             "composition requires components"
         );
+        ensure!(self.components.len() <= 32, "too many components");
+        ensure!(self.bindings.len() <= 32, "too many bindings");
         for (id, decl) in &self.components {
             ensure!(identifier(id), "invalid component identity {id:?}");
             let mut seen = BTreeSet::new();

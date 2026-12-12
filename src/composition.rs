@@ -4,7 +4,7 @@ use crate::{
     manifest::{Binding, Entry, Manifest},
     runtime::{Prepared, prepare},
 };
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{collections::BTreeMap, path::Path};
 use wasmtime::{Engine, Result, error::Context};
 
 pub struct Composition {
@@ -24,11 +24,12 @@ impl Composition {
         expected: Option<&BTreeMap<&str, &Digest>>,
     ) -> Result<Self> {
         let manifest = Manifest::parse(
-            &fs::read_to_string(path)?,
+            &String::from_utf8(crate::input::read(path, crate::input::MANIFEST)?)?,
             path.parent().unwrap_or(Path::new(".")),
         )?;
         let order = manifest.provider_order()?;
         let engine = Engine::default();
+        let mut remaining = crate::input::TOTAL;
         let mut prepared = BTreeMap::new();
         for (id, decl) in &manifest.components {
             let pin = expected
@@ -38,7 +39,7 @@ impl Composition {
                         .with_context(|| format!("unapproved component {id}"))
                 })
                 .transpose()?;
-            let checked = prepare(&engine, id, &decl.artifact, &manifest, pin)
+            let checked = prepare(&engine, id, &decl.artifact, &manifest, pin, &mut remaining)
                 .with_context(|| format!("component {id} artifact {}", decl.artifact.display()))?;
             prepared.insert(id.clone(), checked);
         }

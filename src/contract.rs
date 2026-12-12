@@ -176,6 +176,7 @@ impl Contract {
     }
 
     pub fn parse(bytes: &[u8]) -> Result<Self> {
+        ensure!(bytes.len() <= crate::input::CONTRACT, "contract too large");
         // Derived struct visitors catch duplicate fields before any map can discard them.
         let mut record: Envelope = serde_json::from_slice(bytes)?;
         // Serde also admits positional arrays for structs and missing Option fields.
@@ -194,8 +195,7 @@ impl Contract {
         Ok(Self(record))
     }
     pub fn read(path: &Path) -> Result<Self> {
-        fs::read(path)
-            .map_err(wasmtime::Error::from)
+        crate::input::read(path, crate::input::CONTRACT)
             .and_then(|bytes| Self::parse(&bytes))
             .with_context(|| format!("lockfile {}", path.display()))
     }

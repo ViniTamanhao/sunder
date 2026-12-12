@@ -5,5 +5,6 @@ mod broker;
 pub mod composition;
 pub mod contract;
 pub mod diff;
+mod input;
 pub mod manifest;
 pub mod runtime;
