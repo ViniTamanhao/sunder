@@ -706,3 +706,46 @@ export='sunder:demo/storage@0.1.0'
     assert_eq!(v["usage"]["peak_depth"], 0);
     assert_eq!(v["execution"]["protected_entries"], 0);
 }
+
+#[test]
+fn previous_bounded_profile_is_offline_only() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let previous = include_bytes!("fixtures/single-v2.lock");
+    fs::write(p.join("old"), previous).unwrap();
+    fs::write(
+        p.join("current"),
+        include_bytes!("fixtures/single-bounded-v2.lock"),
+    )
+    .unwrap();
+    cli(p, &["inspect-lock", "old"], 0);
+    let result = cli(
+        p,
+        &["diff", "old", "current", "--format", "json", "--check"],
+        2,
+    );
+    let v: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(
+        v["classifications"],
+        serde_json::json!(["execution_semantics"])
+    );
+    assert_eq!(v["changes"].as_array().unwrap().len(), 1);
+    assert_eq!(v["changes"][0]["previous_schema"], 2);
+    assert_eq!(v["changes"][0]["candidate_schema"], 2);
+    let err = cli(
+        p,
+        &[
+            "run",
+            "missing.toml",
+            "--locked",
+            "--lockfile",
+            "old",
+            "--format",
+            "json",
+        ],
+        1,
+    );
+    assert!(err.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&err.stderr).contains("inspection-only"));
+    assert_eq!(fs::read(p.join("old")).unwrap(), previous);
+}
