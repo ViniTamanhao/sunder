@@ -6,7 +6,7 @@ use std::{
 use wasmtime::{Engine, Result, error::Context};
 
 pub(crate) struct Deadline {
-    end: Instant,
+    pub(crate) end: Instant,
     cancel: mpsc::Sender<()>,
     worker: Option<thread::JoinHandle<()>>,
 }
@@ -33,7 +33,10 @@ impl Deadline {
         })
     }
     pub fn check(&self) -> Result<()> {
-        if Instant::now() >= self.end {
+        Self::check_at(self.end)
+    }
+    pub fn check_at(end: Instant) -> Result<()> {
+        if Instant::now() >= end {
             return Err(wasmtime::Error::new(crate::limits::Exhausted(
                 "deadline_ms",
             )));

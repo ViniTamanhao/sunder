@@ -18,7 +18,8 @@ use wasmtime::{Result, ensure, error::Context};
 
 const DOMAIN: &[u8] = b"SUNDER/contract/1\0";
 const ADAPTER: &str = "sunder-scalar-v1";
-const BOUNDED: &str = "sunder-scalar-bounded-v1";
+const PREVIOUS: &str = "sunder-scalar-bounded-v1";
+const BOUNDED: &str = "sunder-scalar-bounded-v2";
 const ENGINE: &str = "51.0.1";
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,12 +87,10 @@ impl Payload {
             "unsupported contract schema or canonicalization version"
         );
         ensure!(
-            self.adapter
-                == if self.schema_version == 1 {
-                    ADAPTER
-                } else {
-                    BOUNDED
-                },
+            matches!(
+                (self.schema_version, self.adapter.as_str()),
+                (1, ADAPTER) | (2, PREVIOUS | BOUNDED)
+            ),
             "unsupported adapter semantics {}",
             self.adapter
         );
@@ -296,7 +295,7 @@ impl Verified {
             expected.payload().wasmtime
         );
         ensure!(
-            expected.payload().schema_version == 2,
+            expected.payload().adapter == BOUNDED,
             "legacy contract is inspection-only; generate and review a separate candidate.lock"
         );
         let policy = Composition::load_inner(path, Some(expected.payload()))?;
@@ -345,11 +344,23 @@ mod tests {
             "schema-version=1\nname='single'\n[components.one]\nartifact='empty.wasm'",
         )
         .unwrap();
-        let current = Contract::parse(include_bytes!("../tests/fixtures/single-v2.lock")).unwrap();
+        let old = Contract::parse(include_bytes!("../tests/fixtures/single-v2.lock")).unwrap();
         assert_eq!(
-            serde_json::to_vec(current.payload()).unwrap(),
+            serde_json::to_vec(old.payload()).unwrap(),
             include_bytes!("../tests/fixtures/canonical-v2.json")
         );
+        let current =
+            Contract::parse(include_bytes!("../tests/fixtures/single-bounded-v2.lock")).unwrap();
+        assert_eq!(
+            serde_json::to_vec(current.payload()).unwrap(),
+            include_bytes!("../tests/fixtures/canonical-bounded-v2.json")
+        );
+        assert!(Verified::verify(&path, &old, None).is_err());
+        let diff = crate::diff::Diff::compare(&old, &current);
+        assert!(matches!(
+            diff.changes.as_slice(),
+            [crate::diff::Change::Profile { .. }]
+        ));
         assert_eq!(
             Contract::from_composition(&Composition::load(&path).unwrap())
                 .unwrap()

@@ -89,6 +89,10 @@ impl Composition {
             wasmtime::Config::new()
                 .consume_fuel(true)
                 .epoch_interruption(true)
+                // Keep the engine guards and bounds checks. Allow relocation beyond the initial mapping.
+                .memory_reservation(2 << 20)
+                .memory_reservation_for_growth(2 << 20)
+                .memory_may_move(true)
                 .max_wasm_stack(128 << 10),
         )?;
         let mut remaining = crate::input::TOTAL;

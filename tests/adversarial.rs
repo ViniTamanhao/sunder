@@ -9,7 +9,15 @@ use tempfile::TempDir;
 const BASE: &str = "schema-version=1\nname='test'\n[entrypoint]\ncomponent='a'\nexport='run'\n[components.a]\nartifact='a.wasm'\n";
 fn cli(dir: &Path, args: &[&str], code: i32) -> Output {
     let out = Command::new("timeout")
-        .args(["-k", "1", "10", env!("CARGO_BIN_EXE_sunder")])
+        .args([
+            "-k",
+            "1",
+            "10",
+            "prlimit",
+            "--as=1073741824",
+            "--",
+            env!("CARGO_BIN_EXE_sunder"),
+        ])
         .args(args)
         .current_dir(dir)
         .output()
@@ -488,5 +496,92 @@ fn consistent_cli_reports() {
         assert!(String::from_utf8(plain.stdout).unwrap().contains(&format!(
             "Observations truncated: 1 recorded, {dropped} dropped"
         )));
+    }
+}
+
+#[test]
+fn no_internal_handles() {
+    let wat = include_str!("fixtures/internal-handle.wat");
+    let v = run(&fixture(wat, BASE), "component_handles");
+    assert_eq!(v["execution"]["phase"], "initialization");
+    let late = wat.replace("(start $start)", "").replace(
+        "(result i32) i32.const 0",
+        "(result i32) call $start i32.const 0",
+    );
+    let v = run(&fixture(&late, BASE), "component_handles");
+    assert_eq!(v["execution"]["phase"], "entrypoint");
+}
+#[test]
+fn bounded_reservations_and_memory64() {
+    // Two stores, each with two memory32s and one memory64. Relocate both index widths.
+    let body = r#"i32.const 40 memory.grow 0 i32.const 1 i32.ne if unreachable end
+ i64.const 40 memory.grow 2 i64.const 1 i64.ne if unreachable end
+ i32.const 2621440 i32.const 42 i32.store
+ i64.const 2621440 i32.const 42 i32.store 2"#;
+    let wat = guest("(memory 1) (memory i64 1)", body);
+    let total = 2 * 83 * 65536;
+    let manifest = |bytes| {
+        format!("{BASE}[components.b]\nartifact='a.wasm'\n[resources]\nmemory_bytes={bytes}")
+    };
+    let v = run(&fixture(&wat, &manifest(total)), "");
+    assert_eq!(v["usage"]["memory_reserved"]["a"], 83 * 65536);
+    assert_eq!(v["usage"]["memory_reserved"]["b"], 3 * 65536);
+    run(&fixture(&wat, &manifest(total - 1)), "memory_bytes");
+    let invalid = guest("(memory i64 1)", "i64.const 65536 i32.load 1 drop");
+    run(&fixture(&invalid, BASE), "guest_trap");
+}
+
+fn one_put(before: &str) -> String {
+    let s = include_str!("fixtures/flood.wat");
+    let (prefix, _) = s.split_once("(loop").unwrap();
+    let (_, suffix) = s.split_once("(core instance $env").unwrap();
+    format!(
+        "{prefix}{before} (call $put (i32.const 7) (i32.const 42) (i32.const 0)) i32.const 16)) (core instance $env{suffix}"
+    )
+}
+#[test]
+fn exclusive_fuel_at_put_and_return() {
+    let wat = one_put("");
+    for (fuel, attempts, writes, reason) in [
+        (1, 0, 0, "fuel"),
+        (2, 1, 0, "fuel"),
+        (5, 1, 0, "fuel"),
+        (6, 1, 1, "fuel"),
+        (7, 1, 1, ""),
+    ] {
+        let d = fixture(
+            &wat,
+            &format!("{BASE}capabilities=['protected-kv']\n[resources]\nfuel={fuel}"),
+        );
+        let v = run(&d, reason);
+        assert_eq!(v["usage"]["host_attempts"], attempts);
+        assert_eq!(v["usage"]["authorized_writes"], writes);
+        assert_eq!(v["execution"]["protected_entries"], writes);
+        if reason.is_empty() {
+            assert_eq!(v["usage"]["fuel_used"]["a"], 6);
+        }
+    }
+}
+#[test]
+fn bulk_interruption_is_observed_before_protected_write() {
+    let wat = one_put(
+        "(drop (memory.grow (i32.const 767))) (memory.fill (i32.const 0) (i32.const 0) (i32.const 50331648))",
+    );
+    for (fuel, ms, reason) in [
+        (1000, 2000, "fuel"),
+        (1000000000, 2, "deadline_ms"),
+        (1000000000, 2000, ""),
+    ] {
+        let d = fixture(
+            &wat,
+            &format!(
+                "{BASE}capabilities=['protected-kv']\n[resources]\nfuel={fuel}\ndeadline_ms={ms}"
+            ),
+        );
+        let v = run(&d, reason);
+        assert_eq!(
+            v["execution"]["protected_entries"],
+            u32::from(reason.is_empty())
+        );
     }
 }

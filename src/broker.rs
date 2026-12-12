@@ -77,7 +77,7 @@ impl Observations {
         value: u32,
     ) -> Result<bool> {
         let l = &policy.manifest.resources;
-        self.attempt(l, false)?;
+        // The store-aware import accounts for the attempt before authorization.
         let allowed = policy
             .grants(caller)
             .is_some_and(|grants| grants.iter().any(|cap| cap == WRITE));

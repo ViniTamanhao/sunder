@@ -11,10 +11,9 @@ use std::{
     sync::{Arc, Mutex},
 };
 use wasmtime::{
-    Engine, Result, Store, bail,
+    Engine, Result, Store, StoreContextMut, bail,
     component::{
-        Component, ComponentExportIndex, HasSelf, InstancePre, Linker, TypedFunc,
-        types::ComponentItem,
+        Component, ComponentExportIndex, InstancePre, Linker, TypedFunc, types::ComponentItem,
     },
     ensure,
     error::Context,
@@ -30,6 +29,7 @@ type SampleFunc = TypedFunc<(u16,), (Result<u32, ()>,)>;
 type Provider = Arc<Mutex<Live>>;
 
 struct Caller {
+    deadline: std::time::Instant,
     quota: crate::limits::Quota,
     id: String,
     policy: Arc<Composition>,
@@ -45,6 +45,15 @@ impl Caller {
     }
 }
 
+// The synchronous linker exposes the calling store without enabling async features.
+fn mediate(store: &StoreContextMut<'_, Caller>, service: bool) -> Result<()> {
+    let caller = store.data();
+    caller
+        .observations()?
+        .attempt(&caller.policy.manifest.resources, service)?;
+    crate::deadline::Deadline::check_at(caller.deadline)?;
+    check_fuel(store.get_fuel()?)
+}
 impl protected_kv::Host for Caller {
     fn put(&mut self, key: u32, value: u32) -> Result<Result<(), protected_kv::ErrorCode>> {
         Ok(
@@ -61,8 +70,6 @@ impl protected_kv::Host for Caller {
 }
 impl storage::Host for Caller {
     fn record_sample(&mut self, sample: u16) -> Result<Result<u32, ()>> {
-        self.observations()?
-            .attempt(&self.policy.manifest.resources, true)?;
         let provider = self.provider.as_ref().context("unbound storage import")?;
         let mut live = provider
             .try_lock()
@@ -143,14 +150,24 @@ pub(crate) fn prepare(
     let mut linker = Linker::new(engine);
     for (name, item) in ty.imports(engine) {
         match name {
-            KV => protected_kv::add_to_linker::<_, HasSelf<Caller>>(&mut linker, |s| s)?,
+            KV => linker
+                .instance(KV)?
+                .func_wrap("put", |mut store, (key, value)| {
+                    mediate(&store, false)?;
+                    Ok((protected_kv::Host::put(store.data_mut(), key, value)?,))
+                })?,
             STORAGE => {
                 storage_interface(item.ty, &component)?;
                 ensure!(
                     binding.is_some(),
                     "missing required binding for {id} import {name}"
                 );
-                storage::add_to_linker::<_, HasSelf<Caller>>(&mut linker, |s| s)?;
+                linker
+                    .instance(STORAGE)?
+                    .func_wrap("record-sample", |mut store, (sample,)| {
+                        mediate(&store, true)?;
+                        Ok((storage::Host::record_sample(store.data_mut(), sample)?,))
+                    })?;
             }
             _ => bail!("unsupported import {name}"),
         }
@@ -201,7 +218,10 @@ pub(crate) fn prepare(
 
 // A final basic block can return with a saturated zero balance.
 fn check_balance(store: &Store<Caller>) -> Result<()> {
-    if store.get_fuel()? == 0 {
+    check_fuel(store.get_fuel()?)
+}
+fn check_fuel(fuel: u64) -> Result<()> {
+    if fuel == 0 {
         return Err(wasmtime::Error::new(crate::limits::Exhausted("fuel")));
     }
     Ok(())
@@ -257,7 +277,17 @@ fn classify(e: &wasmtime::Error) -> &'static str {
         Some(Trap::Interrupt) => "deadline_ms",
         Some(Trap::StackOverflow) => "wasm_stack",
         Some(_) => "guest_trap",
-        // 51.0.1 exposes core count failures only as messages.
+        // 51.0.1 has no typed error for handle-table or core count limits.
+        None if e.chain().any(|c| {
+            matches!(
+                crate::diagnostic::bounded(format_args!("{c}")).as_str(),
+                "cannot allocate another handle: store handle limit exceeded"
+                    | "cannot lend resource: store handle limit exceeded"
+            )
+        }) =>
+        {
+            "component_handles"
+        }
         None if e.chain().any(|c| {
             crate::diagnostic::bounded(format_args!("{c}")).starts_with("resource limit exceeded: ")
         }) =>
@@ -356,6 +386,7 @@ fn run(
         let mut store = Store::new(
             checked.pre.engine(),
             Caller {
+                deadline: deadline.end,
                 quota: crate::limits::Quota {
                     limits: policy.manifest.resources.clone(),
                     remaining: allocation.into(),
@@ -367,6 +398,8 @@ fn run(
             },
         );
         store.limiter(|c| &mut c.quota);
+        // Scalar adapters never need a component handle-table slot.
+        store.set_max_component_handles(0);
         store.set_fuel(allocation.fuel)?;
         store.set_epoch_deadline(1);
         // A store created after the watchdog fired would otherwise target epoch two.
