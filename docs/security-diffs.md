@@ -14,9 +14,9 @@ A breadth-first traversal uses sorted outgoing edges and one predecessor per rea
 
 ## Output and automation
 
-Format 1 JSON contains schema_version, previous and candidate digest strings, changes and classifications. Each change has a kind. Component and grant events carry added booleans. Artifact and engine changes carry both values. Binding and entrypoint records carry both values with null for absence. Indirect changes include both witness arrays, each identifying the capability, terminal holder and ordered binding objects. A composition rename is its own change. A profile engine version difference is visible, while unknown schema or adapter semantics stop comparison.
+Original format 1 JSON contains schema_version, previous and candidate digest strings, changes and classifications. Each change has a kind. Component and grant events carry added booleans. Artifact and engine changes carry both values. Binding and entrypoint records carry both values with null for absence. Indirect changes include both witness arrays, each identifying the capability, terminal holder and ordered binding objects. A composition rename is its own change. A profile engine version difference is visible, while unknown schema or adapter semantics stop comparison.
 
-Events appear in composition, engine, entrypoint, sorted consumer port, then sorted component ID order. Within each component, instance or artifact events precede direct grants and indirect changes, ordered by capability. Witnesses follow deterministic breadth-first discovery order. Classifications use a fixed enum order. An empty change list means semantic equality. Authority expansion and reduction refer to configured grants or reachable holder relationships. Several classifications can coexist. No category expresses a vulnerability finding or automatic approval decision.
+Original events appear in composition, engine, entrypoint, sorted consumer port, then sorted component ID order. Within each component, instance or artifact events precede direct grants and indirect changes, ordered by capability. Witnesses follow deterministic breadth-first discovery order. Classifications use a fixed enum order. An empty change list means semantic equality. Authority expansion and reduction refer to configured grants or reachable holder relationships. Several classifications can coexist. No category expresses a vulnerability finding or automatic approval decision.
 
 ```sh
 sunder diff sunder.lock candidate.lock
@@ -24,3 +24,17 @@ sunder diff sunder.lock candidate.lock --format json --check
 ```
 
 Ordinary comparison exits 0 for any valid pair. Check mode exits 2 for differences and 0 for equality. Invalid input exits 1 with diagnostics on stderr. The JSON report stays on stdout. [Measured substitution transcript](experiments.md)
+
+## Format 2 diff output
+
+Both input generations use diff schema_version 2. Consumers must handle two new change kinds and three additional classifications. A profile event identifies both schemas and adapters under execution_semantics. Resource events precede the original event sequence, first in policy order then by sorted component ID and allocation field. Each has component (null for invocation), field, previous, candidate and classification. Missing sides use null and resource_policy_changed. This includes newly recorded fields and added or removed components. Historical absence supplies no numeric baseline. Numeric increases use resource_limits_relaxed and decreases resource_limits_tightened. The top-level classifications set contains every applicable category.
+
+```text
+Resource invocation fuel: 1000000 => 2000000 (relaxed)
+Resource invocation max_component_calls: 1000 => 1 (tightened)
+Resource component plugin fuel: 333333 => 666666 (relaxed)
+Resource component relay fuel: 333333 => 666666 (relaxed)
+Resource component storage fuel: 333333 => 666666 (relaxed)
+```
+
+This measured multi-hop change left authority unchanged. Changing component count can also change every surviving allocation. A larger observation buffer changes diagnostic retention. A shorter deadline can prevent useful work. Classifications describe numerical directions only. They neither rate security nor approve execution.

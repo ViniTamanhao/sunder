@@ -1,4 +1,25 @@
-# Execution contracts · format 1
+# Execution contracts · current format 2
+
+SUNDER 0.4.0 writes format 2. Its JSON envelope, ASCII restrictions, normalized order, ID-independent instance names and SHA-256 procedure follow the historical specification below with these changes.
+
+* Both schema_version and canonicalization_version are 2. manifest_schema_version stays 1. The adapter is `sunder-scalar-bounded-v1` and the required execution engine is 51.0.1.
+* Append allocation after grants on every component, ordered fuel, memory_bytes, table_elements. Append resources after bindings on the payload with all twelve integers in [policy table order](resource-policy.md). No null, missing, duplicate, unknown or positional fields are permitted in either object. Readers check effective shares and ceilings. Declaration shorthand never enters canonical bytes.
+* Hash ASCII `SUNDER/contract/2`, a zero byte and compact UTF-8 payload bytes. The [new canonical vector](../tests/fixtures/canonical-v2.json) for the historical empty component yields `eed8472612d27ac111a09bf7238f0e793d711f1c278cac54625b588354358cf0`. See [envelope](../tests/fixtures/single-v2.lock) and [multi-hop example](examples/multi-hop-v2.lock).
+* Preserve scalar interfaces, provider order, sample and caller grants. The profile adds the [accounting rules](resource-accounting.md), including fuel, epoch checks, 128 KiB guest stack, bounded native worker, store quotas and cumulative mediation. Changes to those semantics require profile review and versioning.
+* Verify trusted selection and profile, validate current manifest and compare IDs, composition name, entry, bindings, grants, limits and allocations before artifact I/O. Verify each owned binary before compiling it. Finally require full payload equality. Both raised and lowered limits fail. The consuming verified object owns the exact preparations and policy.
+
+Format 1 remains readable offline within current input and graph size ceilings. Historical chains may exceed the execution depth ceiling. Never execute or verify a format 1 lock as a bounded contract. Review a separate candidate and select it deliberately.
+
+```sh
+sunder inspect-lock previous.lock
+sunder lock sunder.toml --output candidate.lock
+sunder diff previous.lock candidate.lock
+sunder verify sunder.toml --lockfile candidate.lock
+sunder run sunder.toml --locked --lockfile candidate.lock --format json
+```
+
+## Historical format 1 · v0.3 and v0.3.1
+
 
 An operator records a validated local composition, reviews its declarations and preserves the resulting JSON through a trusted channel. Generating a candidate requires all the component artifacts. Offline review needs only the records. A checked-in [multi-hop lock](examples/multi-hop.lock) records one actual build.
 
@@ -38,7 +59,7 @@ An independent calculation from the repository root prints `f63046e163e534f28b32
 (printf 'SUNDER/contract/1\000'; cat tests/fixtures/canonical.json) | sha256sum
 ```
 
-The [complete envelope](../tests/fixtures/single.lock) and [canonical bytes](../tests/fixtures/canonical.json) are tested against a compiled empty component. An incompatible encoding needs a new format version.
+The [complete envelope](../tests/fixtures/single.lock) and [canonical bytes](../tests/fixtures/canonical.json) are preserved as historical regression fixtures. An incompatible encoding needs a new format version.
 
 ## Execution profile
 

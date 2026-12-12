@@ -38,3 +38,21 @@ trusted JSON → strict parse → pin and profile → expected digests  Composit
 The artifact module gives the prepared binary its SHA-256 identity. The contract module projects an immutable payload from the composition, normalizes offline records, verifies a trusted selection and publishes complete lockfiles. No pathname survives in the authoritative payload. The lock never becomes a runtime grant table. The verified wrapper owns the very composition that passed equality and calls the existing executor with the profile's sample. The unlocked development path also consumes a validated composition.
 
 Offline inspection and comparison reconstruct graph inputs from the validated JSON declarations. The diff module compares those graphs and the underlying records, including changes independent of reachability. [Contract specification](execution-contracts.md) · [Comparison](security-diffs.md)
+
+## Resource-aware path in v0.4
+
+```text
+bounded TOML → validated limits + per-ID shares + topology
+                         ↓ compare declarations ← trusted format 2
+bounded binaries → hash/check → compile/prelink → Composition
+                                                   ↓ full contract equality
+                                                Verified
+                                                   ↓ consume once
+             private engine ← joined timer    execution worker
+                                                   ↓
+                              prelimited stores ↔ invocation ledger
+                                                   ↓
+                                       result and bounded report
+```
+
+Preparation creates a fresh engine even when multiple IDs share a digest. All prelinks within that composition share this engine. The manifest owns the limits and Composition retains the resolved shares. The contract projects those values. A locked run consumes Verified without rereading inputs. Each store gets its quota and caller identity before initialization. The broker ledger counts attempts and retains capped events and protected state. Every exit joins the invocation worker. The timer is scoped inside that worker. [Accounting details](resource-accounting.md)

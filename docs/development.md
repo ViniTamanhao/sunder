@@ -42,3 +42,9 @@ To inspect a new build, generate a new lock beside examples/multi-hop/sunder.tom
 The golden test fixes the compact bytes with no trailing newline and their independently computed prefixed SHA-256 digest. Review any proposed change to that vector as a wire-format change. Keep the original version vector, assign an incompatible format a new version and document the encoding before adding its separate fixtures. [Worked calculation](execution-contracts.md)
 
 For isolated verification export a tracked snapshot into a new directory with no target, change into it, and run the same script with CARGO_TARGET_DIR set to its absolute target path. This exercises local relative manifest paths, actual guest compilation, cold native builds and the public commands. Registry caches and the pinned compiler can be shared.
+
+## Runtime enforcement checks
+
+Install GNU coreutils for timeout and mkfifo. The standard check runs tests/adversarial.rs including real WAT compilation and supervised child CLIs. No privileged operations are needed. Run the focused suite with `cargo test --locked --test adversarial`. The guest compilation step remains mandatory. Run `scripts/benchmark.sh` with Python 3 for the separate optimized measurements. Only the trusted benchmark can instantiate its fixed core loop without metering.
+
+For a clean rebuild clone locally with `git clone --no-local . /tmp/sunder-clean` into a fresh location, then run scripts/check.sh there with no inherited CARGO_TARGET_DIR. The isolated run can reuse the registry. Keep both canonical vectors and run the release substitution workflow on changes to preparation. [Measured results](benchmarks.md)

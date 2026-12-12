@@ -46,3 +46,26 @@ Adding the relay grant alone produced this diff excerpt. The relay guest forward
 Potential indirect plugin / protected-kv: plugin -> relay -> storage -> protected-kv => plugin -> relay -> protected-kv, plugin -> relay -> storage -> protected-kv
 Direct grant added relay -> protected-kv (candidate indirect holders: storage)
 ```
+
+## v0.4 resource experiment
+
+With the same pinned guests, the [format 2 record](examples/multi-hop-v2.lock) produced the [successful execution report](examples/locked-report.json). Repeating with the README resource change produced the [failure report](examples/call-limit-report.json). Both outputs were pretty-printed without changing values. The latter terminates with status 1. Service attempts include the rejected edge. Only the first call and plugin denial produce detail records. Budget termination remains visible in the failure field.
+
+The following commands reproduce both in a new directory from the checkout root.
+
+```sh
+demo=$(mktemp -d)
+sed "s|../../target|$PWD/target|" examples/multi-hop/sunder.toml > "$demo/sunder.toml"
+host=$PWD/target/release/sunder
+(
+  cd "$demo" || exit 1
+  "$host" lock sunder.toml
+  "$host" run sunder.toml --locked --format json
+  printf '\n[resources]\nfuel=2000000\nmax_component_calls=1\n' >> sunder.toml
+  "$host" lock sunder.toml --output candidate.lock
+  "$host" diff sunder.lock candidate.lock
+  "$host" run sunder.toml --locked --lockfile candidate.lock --format json
+)
+```
+
+[Resource-only diff](security-diffs.md) · [Additional failure cases](adversarial-tests.md) · [Measurements](benchmarks.md)

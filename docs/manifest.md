@@ -24,3 +24,7 @@ The validator checks structure and cycles, reads and compiles each artifact, che
 ## Contract projection
 
 Schema-version, composition name, instance IDs, exact resolved artifact bytes, capabilities, all four fields of every binding and the optional entrypoint affect identity. The host adds the versioned adapter and engine constraints. Artifact paths are resolution locators. Absolute and relative paths, symlinks, comments and declaration reordering produce the same contract when the resolved declarations and bytes agree. Omitting capabilities or bindings is equivalent to the empty declaration. An absent entrypoint becomes explicit null. An inspection-only composition can be recorded and verified, while run still requires an entrypoint. The adapter defines deterministic initialization across all components. [Contract format](execution-contracts.md)
+
+## Finite execution
+
+Optional [resources and component overrides](resource-policy.md) are strict schema 1 extensions in v0.4. Their effective values enter format 2 contracts. Names are limited to 64 ASCII bytes. The host admits up to 32 components and 32 bindings, one grant and one service port per ID, and at most six service edges on any execution path.

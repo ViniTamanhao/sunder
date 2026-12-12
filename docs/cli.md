@@ -37,6 +37,14 @@ Schema 1 inspection JSON includes composition, components, bindings and schema_v
 | `inspect-lock FILE` | Offline inspection of recorded digests, entrypoint, grants, bindings and potential indirect witnesses. |
 | `diff PREVIOUS CANDIDATE [--format text\|json] [--check]` | Compare two internally consistent contracts without artifacts. Check mode exits 2 when they differ. |
 
-Explicit paths resolve relative to the current directory. Missing or invalid inputs, profile incompatibility, verification errors, traps and failed writes exit 1. Commands otherwise exit 0, including an ordinary diff containing differences. Diffs provide a JSON document on stdout when requested. Errors go to stderr. Locked run emits a verified ID before initialization, so a later runtime failure can have a verification line on stdout. A verification failure emits no execution output. No command silently refreshes the expected record.
+Explicit paths resolve relative to the current directory. Missing or invalid inputs, profile incompatibility, verification errors, traps and failed writes exit 1. Commands otherwise exit 0, including an ordinary diff containing differences. Diffs provide a JSON document on stdout when requested. Errors go to stderr. Text-mode locked run emits a verified ID before initialization, so a later runtime failure can have a verification line on stdout. A verification failure emits no execution output. No command silently refreshes the expected record.
 
 See the [complete command sequence](../README.md), [measured CLI output](experiments.md) and [exit status tests](../tests/contracts.rs).
+
+## Execution reports in 0.4
+
+Append `--format json` to locked or unlocked manifest runs. Text remains the default. On guest execution the sole JSON document contains schema_version 1, mode, contract_id (null when unlocked), status (completed or terminated), execution and usage. No separate verification line appears in JSON. Preparation failures exit 1 with stderr only. Text diagnostics are capped at 8192 UTF-8 bytes plus prefix.
+
+Execution includes effective resources, allocations by ID, component, phase, receipt, failure and protected_entries. A completed null receipt denotes a returned service error, which retains the existing exit 0 behavior. Termination returns 1. Failure names include fuel, deadline_ms, wasm_stack, guest_trap, memory_bytes, table_elements, memory_allocation, table_allocation, resource_count, exhausted max_* fields and runtime_error. The current component and phase identify the failing store during initialization or entrypoint. Setup failures can lack a guest identity.
+
+Usage gives host_attempts, component_attempts, peak_depth, authorized_writes, denied_writes, recorded and dropped. The fuel_used, memory_reserved and table_reserved maps are available on success only. Empty maps on failure mean unavailable. JSON excludes detailed key/value contents. Text demos retain the bounded map. [Migration](execution-contracts.md) requires a separate candidate. [Diff JSON](security-diffs.md) now has schema version 2. Exit 2 remains exclusive to changed diff --check.

@@ -55,3 +55,24 @@ Verification on Linux used the pinned Rust 1.100.1 toolchain and Wasmtime 51.0.1
 The full verification workflow passed in the development checkout and an isolated tracked-source export with an initially empty build target. Both used Rust 1.100.1 and Wasmtime 51.0.1. Workspace formatting, host Clippy with warnings denied, all four release guest Clippy builds for wasm32-wasip2, guest compilation, 25 tests, the native release build and its substitution smoke test succeeded. All four independently rebuilt guest files compared byte-for-byte equal between these two builds. The regenerated multi-hop lock matched the documentation record. This observation applies only to these builds. The 13 original tests also passed before implementation.
 
 **GO — Proceed toward v0.4.** Start with resource accounting for a complete locked invocation, including a guest initializer and synchronous calls across stores. Establish measurable per-run limits before broadening the adapter surface. The experiment supports further engineering within this threat model. Production readiness and end-user review effectiveness remain unestablished. [Transcripts and experiments](experiments.md) · [Prior art](prior-art.md)
+
+## v0.4 · Can the approved composition resist resource abuse?
+
+| Question | Evidence and qualification |
+|---|---|
+| 1. Invocation computation | The sum of starting store fuel is bounded by the selected total. Wasmtime's accounting points limit guest computation. No CPU-time equivalence is assumed. |
+| 2. Initialization | A looping core start failed during initialization. A real locked start called its provider under the same metering. |
+| 3. Delegation | Repeated calls exhausted one provider balance. A looping downstream storage component failed at depth two. No transfer or refuel path exists. |
+| 4. Memory and tables | Initial, growth, engine maximum and object-count tests rejected excess. |
+| 5. Aggregate meaning | Each store charges all exposed growth against its partition. Two memories and two stores demonstrated the bound. Capacity may be stranded. |
+| 6. Denied flood | 32 denials retained three details. Attempt 33 terminated. Zero keys changed. |
+| 7. Protected state | Key count is finite. At capacity only overwrites succeed. Earlier effects survive. |
+| 8. Native delegation | Seven edges fail structurally. A lower runtime cap stopped the second edge. Worker and Wasm stack budgets remain platform assumptions. |
+| 9. Inputs | Descriptor checks, actual byte limits, aggregate repeated-byte charges and topology ceilings rejected the tested cases. Native compilation is still exposed. |
+| 10. Policy pinning | Equal defaults produced identical contracts. Unapproved increases, reductions and store changes failed before guest execution. |
+| 11. Review | Deterministic format 2 diff reports separate numeric directions, mixed grant changes and unrecorded historical values. |
+| 12. Cost | Median CLI locked execution was 16.51 ms versus 13.98 ms on the same host. Prepared multi-hop was 1.13 ms. [Method and dispersion](benchmarks.md) |
+| 13. Remaining risks | Compiler cost, host memory and scheduling, drivers, engine vulnerabilities, nontransactional effects, confused deputies and contract trust. |
+| 14. Practical next step | A controlled extension pilot can test whether reviewers understand authority and resource changes. No production isolation claim follows. |
+
+**CONDITIONAL GO** for a v0.5 pilot. Start with one real extension and an updated dependency, measure legitimate budgets, and ask reviewers to identify a changed grant and budget before approving the candidate. Keep independent OS containment for untrusted compilation. [Security boundary](security-model.md) · [Experiments](adversarial-tests.md)
