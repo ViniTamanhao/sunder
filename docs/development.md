@@ -65,9 +65,9 @@ The 0.4.1 implementation at 9d455e2 passed scripts/check.sh locally and in a sep
 
 ## Alpha checks
 
-The normal check now includes the independent sensor, preview and recorder crates, all four canonical payloads, CLI sample parsing and help, application integration, [staged example](../scripts/smoke.sh), [controller](../examples/controller.rs) and local Markdown links. Install Python 3. The link check covers relative paths. It does not test remote URLs or heading fragments.
+The normal check now includes the independent sensor, preview and recorder crates, all four canonical payloads, CLI sample parsing and help, application integration, [staged example](../scripts/smoke.sh), [controller](../examples/controller.rs) and local Markdown links. Install Python 3. The link check covers relative files and simple heading fragments in the source tree and extracted archive. It skips remote URLs.
 
-Run [release.sh](../scripts/release.sh) for the additional archive extraction, minimal-environment CLI smoke test and offline standalone guest build. Use a clean checkout and default Cargo target directory. Both verification scripts need Linux. The separate [review gate](guides/deployment.md) requires rootless Bubblewrap.
+Run [release.sh](../scripts/release.sh) for the additional archive extraction, minimal-environment CLI smoke test and offline standalone guest build. Use a clean checkout and default Cargo target directory. Both verification scripts need Linux. The [notice collector](../scripts/notices.py) inventories both Cargo build graphs and includes the pinned Rust library notices. Review [third-party obligations](../THIRD_PARTY.md) whenever inputs change. The separate [review gate](guides/deployment.md) requires rootless Bubblewrap.
 
 The [GitHub Actions workflow](../.github/workflows/check.yml) uses ordinary pull requests, main pushes and manual dispatch. It pins checkout by commit, disables persisted credentials, requests read-only contents, uses a 45-minute job limit and avoids shared build caches and release credentials. Review action pins against the upstream repository when updating. [GitHub Actions security guidance](https://docs.github.com/en/actions/reference/security/secure-use)
 

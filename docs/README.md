@@ -2,9 +2,11 @@
 
 ## Learn by doing
 
-1. [Try the sensor](../README.md#quickstart) from source or [install the evaluation bundle](../INSTALL.md).
+1. [Try the sensor](../README.md#quickstart) from source or [install the Linux archive](../INSTALL.md).
 2. [Build a component](tutorials/component.md) outside this repository and connect it to the sink.
 3. [Review a dependency](tutorials/review.md), reject an unapproved update and select a candidate.
+
+For compatibility and migration, see the [0.5.0 release notes](../RELEASE_NOTES.md). [Report security issues privately](../SECURITY.md).
 
 ## Operate and integrate
 

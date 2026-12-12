@@ -12,7 +12,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 root=$tmp/$name
 mkdir "$root"
-cp target/release/sunder CHANGELOG.md INSTALL.md SECURITY.md "$root/"
+cp target/release/sunder RELEASE_NOTES.md CHANGELOG.md INSTALL.md SECURITY.md "$root/"
 cp LICENSE THIRD_PARTY.md "$root/"
 python3 scripts/notices.py "$root/notices"
 scripts/stage.sh "$root/moisture"
@@ -34,6 +34,7 @@ tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+
 mkdir "$tmp/install"
 tar xzf "$tmp/$name.tar.gz" -C "$tmp/install"
 installed=$tmp/install/$name
+python3 scripts/docs.py "$installed"
 cmp LICENSE "$installed/LICENSE"
 cmp THIRD_PARTY.md "$installed/THIRD_PARTY.md"
 diff -r "$root/notices" "$installed/notices"
