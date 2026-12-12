@@ -1,3 +1,5 @@
+> Historical research. See the [alpha comparison](evaluation.md) for current experiments.
+
 # Prior art and technical investigation
 
 Investigated on 2026-12-11. The SUNDER observations use Rust 1.100.1, Wasmtime 51.0.1, wit-bindgen 0.57.1 and wasm32-wasip2. Spin findings are a documentation comparison against v4 and manifest format 2. The local environment had no Spin CLI, so no comparative runtime measurement was made.

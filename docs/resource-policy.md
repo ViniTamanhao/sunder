@@ -1,4 +1,4 @@
-# Resource policy · bounded scalar profile 2
+# Resource policy · bounded scalar profile 3
 
 Manifest schema 1 accepts two optional tables. They apply in both modes.
 

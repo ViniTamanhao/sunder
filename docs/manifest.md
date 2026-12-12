@@ -28,3 +28,15 @@ Schema-version, composition name, instance IDs, exact resolved artifact bytes, c
 ## Finite execution
 
 Optional [resources and component overrides](resource-policy.md) are strict schema 1 extensions in v0.4. Their effective values enter format 2 contracts. Names are limited to 64 ASCII bytes. The host admits up to 32 components and 32 bindings, one grant and one service port per ID, and at most six service edges on any execution path.
+
+## Interface and input reference
+
+The [WIT package](../wit/demo.wit) fixes version 0.1.0 for both interfaces. The linker supplies no WASI, environment, clocks or filesystem. It admits a single synchronous service import per consumer. Several consumers may share a provider. A relay can export the same interface it imports. Extra standalone functions have no host entry path.
+
+| Boundary | Value and effect |
+|---|---|
+| Entrypoint | `run(sample: u16) -> result<u32>` receives the invocation sample. An error case carries no payload. |
+| `sunder:demo/storage@0.1.0` | `record-sample(sample: u16) -> result<u32>` executes in the bound provider's store. The interface alone promises no write. |
+| `sunder:demo/protected-kv@0.1.0` | `put(key: u32, value: u32) -> result<_, error-code>` checks the calling store's grant before changing the map. Missing authority returns `permission-denied`. Exhausted budgets terminate the invocation. |
+
+All application values have fixed width. The adapter lifts no guest strings or lists. Wasmtime still needs native resources to compile components and perform ABI checks. Profile v3 allows the host to select any u16. In the [sensor composition](../examples/moisture/sunder.toml) the entry sample is an ADC reading and the service sample is an integer percentage. These units belong to the application. The operator must review both implementations and the contract.

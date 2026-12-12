@@ -1,3 +1,5 @@
+> Historical transcripts for 0.3 through 0.4.1. For the current profile use the [review tutorial](tutorials/review.md).
+
 # v0.3 execution evidence
 
 The release smoke test copies the multi-hop guests into a temporary project, records their contract, swaps in storage-alt at the original storage path and selects a separately generated candidate. These values came from the local pinned build. Run scripts/review-example.sh after building the host and all guests.

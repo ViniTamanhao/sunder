@@ -70,3 +70,19 @@ The bounded cases compile the production input module directly, sharing its flag
 | Locked run | 16811 / 17863 | 16850 / 20393 |
 
 Each binary generated its own profile-specific lock before timing. The CLI results include every corrective change and process launch. Similar medians on this workload do not demonstrate equivalent costs on growth-heavy workloads. No measured value establishes a latency ceiling.
+
+## 0.5 sensor integration
+
+Run `scripts/benchmark.sh` after installing the pinned toolchain. Revision 341f4c0, Fedora 45 x86-64, Linux 7.3.8-300.fc45.x86_64, AMD Ryzen 7 5700U, Rust 1.100.1, Wasmtime 51.0.1. Optimized bench profile, four warmups then 31 measured iterations. Wall time in microseconds, sorted observations 16 and 30. No CPU affinity, cache flush, isolation or confidence interval. Scheduling and frequency variation affect these small samples.
+
+| Work | Median | p95 |
+|---|---:|---:|
+| Load, compile and prelink two guests | 10583.697 | 12247.922 |
+| Verify parsed lock including preparation | 10561.327 | 10883.826 |
+| Construct graph and query sensor | 0.601 | 0.622 |
+| Compare parsed preview and recorder locks | 3.517 | 3.617 |
+| Consume verified recorder with input 2000 | 779.580 | 1004.809 |
+
+The first two rows include dropping the preparation. The last excludes verification and includes worker, timer, initialization, cross-store call, write, result checks and teardown. These in-process samples exclude external supervision and CLI startup. The small median reversal is within variability. Separate synthetic service probes took 710/847 µs for one call and 1134/1271 µs for 400 (median/p95). Different workloads prevent attributing that delta exclusively to the bridge.
+
+The sample produced 50. The sensor used 103 fuel and the sink 85. Each reserved 1114112 linear bytes and three table slots. Peak depth was one, host attempts two, protected entries one. The [recorder](../examples/moisture/update.toml) allows 5000 fuel and 2 MiB per guest, retaining room for guest changes without increasing defaults. It narrows the operation and key limits to the intended workflow. A separate Bubblewrap run succeeded with 1 GiB process address space. No sustained throughput or hostile compilation claim follows. Preparation dominates this one-shot task. Revisit reuse only with a measured repeated workload and an explicit lifecycle for verified state.

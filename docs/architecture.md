@@ -21,7 +21,7 @@ The broker checks the actual calling store's explicit grant before any map inser
 
 [Interface and lifecycle decision](decisions/0002-declarative-composition.md) · [Graph semantics](authority-graph.md) · [Security boundary](security-model.md)
 
-## Contract boundary in v0.3
+## Contract boundary
 
 ```text
 TOML + local bytes → shared declaration checks → hash → compile and prelink
@@ -35,11 +35,11 @@ trusted JSON → strict parse → pin and profile → expected digests  Composit
                                                                     stores and exact prelinks
 ```
 
-The artifact module gives the prepared binary its SHA-256 identity. The contract module projects an immutable payload from the composition, normalizes offline records, verifies a trusted selection and publishes complete lockfiles. No pathname survives in the authoritative payload. The lock never becomes a runtime grant table. The verified wrapper owns the very composition that passed equality and calls the existing executor with the profile's sample. The unlocked development path also consumes a validated composition.
+The artifact module gives the prepared binary its SHA-256 identity. The contract module projects an immutable payload from the composition, normalizes offline records, verifies a trusted selection and publishes complete lockfiles. No pathname survives in the authoritative payload. The lock never becomes a runtime grant table. The verified wrapper owns the very composition that passed equality and calls the existing executor with the invocation sample. The unlocked development path also consumes a validated composition.
 
 Offline inspection and comparison reconstruct graph inputs from the validated JSON declarations. The diff module compares those graphs and the underlying records, including changes independent of reachability. [Contract specification](execution-contracts.md) · [Comparison](security-diffs.md)
 
-## Resource-aware path in v0.4
+## Resource accounting during execution
 
 ```text
 bounded TOML → validated limits + per-ID shares + topology

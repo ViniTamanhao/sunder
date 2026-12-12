@@ -42,3 +42,7 @@ On the tested x86-64 Linux host the Wasmtime 51.0.1 defaults were a 4 GiB memory
 Logical bytes measure guest-accessible capacity. Virtual reservations include inaccessible ranges. RSS measures resident pages including native allocations. Compiler data, runtime tables, worker stacks, code and host allocator overhead have separate costs. Passing the 1 GiB experiment does not guarantee every admitted composition fits that ceiling. Keep OS limits for hostile preparation and execution.
 
 Fuel and deadline checks at mediated imports precede protected effects and delegation. These checks cover observed exhaustion. Work between checks, including bulk operations or a native callback already in progress, can overrun a target. Select small memory caps for latency-sensitive workloads. Earlier writes survive subsequent failure.
+
+## Invocation data in 0.5
+
+Bounded profile v3 retains the protections above and allows changing the sample per invocation. A contract approves the full u16 range. A malicious extension could lie about calibration, request a write while initializing or influence a privileged recorder with a fabricated sample. A host checking the resulting map can establish consistency with the receipt, without establishing physical accuracy. Keep decisions about actuators or durable storage outside this example. [Worker deployment and CI](guides/deployment.md)

@@ -11,7 +11,7 @@ One validated composition owns the engine-backed prelinks, declarations and effe
 
 [Decision](decisions/0005-invocation.md) · [Policy](resource-policy.md) · [Tests](adversarial-tests.md)
 
-## Corrective profile v2
+## Checks inherited from profile v2
 
 The synchronous typed linker receives StoreContextMut and calls the generated WIT Host implementation only after recording the attempt, checking host and service counters, comparing the shared absolute deadline and reading the calling store's fuel. This applies to starts and nested service calls. A zero balance rejects before authorization or provider entry. Calls blocked inside Wasmtime before reaching the adapter cannot be counted as host attempts. A full store share is assigned once. No extra unit is added. Saturation at zero cannot distinguish exact use from overshoot.
 
