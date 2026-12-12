@@ -204,3 +204,24 @@ fn locked_sample_is_invocation_data() {
         assert!(String::from_utf8_lossy(&out.stderr).contains("--sample requires"));
     }
 }
+
+#[test]
+fn every_command_has_local_help() {
+    for command in [
+        "validate",
+        "inspect",
+        "explain",
+        "lock",
+        "inspect-lock",
+        "verify",
+        "diff",
+        "run",
+        "demo",
+    ] {
+        let o = cli(&[command, "--help"]);
+        assert!(o.status.success() && o.stderr.is_empty());
+        assert!(
+            String::from_utf8_lossy(&o.stdout).starts_with(&format!("Usage: sunder {command} "))
+        );
+    }
+}

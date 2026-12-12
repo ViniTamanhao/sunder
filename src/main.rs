@@ -25,7 +25,10 @@ const HELP: &str = "Usage: sunder validate MANIFEST
        sunder inspect-lock FILE
        sunder diff PREVIOUS CANDIDATE [--format text|json] [--check]
        sunder demo [--revoke-grant|--remove-binding]
-       sunder --help | --version";
+       sunder --help | --version
+
+Start with sunder inspect MANIFEST. Use sunder run MANIFEST --locked with a reviewed lock.
+Run without --locked accepts current bytes for development. Try sunder COMMAND --help.";
 
 fn example(flag: Option<&str>) -> Result<PathBuf> {
     let name = match flag {
@@ -56,10 +59,6 @@ fn witness(w: &Witness<'_>) {
 }
 
 fn inspect(args: &[&str]) -> Result<()> {
-    if matches!(args, ["--help" | "-h"]) {
-        println!("{HELP}");
-        return Ok(());
-    }
     let (manifest, opt_args) = match args {
         [path, rest @ ..] if !path.starts_with('-') => (Some(PathBuf::from(path)), rest),
         _ => (None, args),
@@ -238,6 +237,47 @@ fn run(args: &[&str]) -> Result<ExitCode> {
     match args {
         ["--help" | "-h"] => println!("{HELP}"),
         ["--version" | "-V"] => println!("sunder {}", env!("CARGO_PKG_VERSION")),
+        [command, "--help" | "-h"] => {
+            let description = match *command {
+                "validate" => {
+                    "Prepare local artifacts and check interfaces without initializing guests."
+                }
+                "inspect" => {
+                    "List direct grants and potential indirect paths. Omit MANIFEST for the checkout demo."
+                }
+                "explain" => {
+                    "Trace COMPONENT to protected-kv through approved bindings and direct grants."
+                }
+                "lock" => {
+                    "Create a candidate beside MANIFEST as sunder.lock. Use --output to preserve an approval. --force replaces an existing file."
+                }
+                "verify" => {
+                    "Check all declarations and bytes against sunder.lock or --lockfile. Pin a trusted sha256: digest with --expect-contract."
+                }
+                "inspect-lock" => {
+                    "Read recorded declarations and authority offline, without checking artifacts."
+                }
+                "diff" => {
+                    "Compare two records offline. With --check, exit 2 on changes, 0 on equality and 1 on error."
+                }
+                "run" => {
+                    "Use --locked to verify sunder.lock or --lockfile before execution. Omitting --locked accepts current files. --sample takes 0..65535 (default 42)."
+                }
+                "demo" => {
+                    "Run the unlocked storage example from the source checkout after building guests."
+                }
+                _ => bail!("unknown command {command}\n{HELP}"),
+            };
+            let usage = HELP
+                .lines()
+                .find_map(|line| {
+                    line.split_once("sunder ")
+                        .map(|(_, s)| s)
+                        .filter(|s| s.split_whitespace().next() == Some(*command))
+                })
+                .context("missing command usage")?;
+            println!("Usage: sunder {usage}\n\n{description}");
+        }
         ["validate", path] => println!("Validated {}", Composition::load(path)?.name()),
         ["inspect", rest @ ..] => inspect(rest)?,
         ["lock", path, options @ ..] => {
