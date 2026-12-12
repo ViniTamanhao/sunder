@@ -84,3 +84,37 @@ The same reviewed multi-hop guests now complete under an external 1 GiB virtual 
 The new mapping policy reduced the observed virtual-size increase per small test memory from 4160 MiB to 66 MiB. A grow crossing the reservation cost about 1.42 ms including teardown, compared with 0.011 ms in the original configuration. Similar locked CLI medians on the small example cannot establish general performance parity. [Measurements](benchmarks.md) · [Review closure](reviews/v0.4.0-independent-review.md)
 
 **CONDITIONAL GO** for a controlled v0.5 extension pilot. First measure legitimate memory growth and latency under external OS containment, and require explicit review of the migrated profile. Retain separate process protection for untrusted compilation and account for native overhead.
+
+## 0.5.0 · Can a developer evaluate an extension independently?
+
+**CONDITIONAL GO.** Continue with a small external evaluation after resolving the release blockers. Keep the runtime focused on testing decisions made during review. The strongest evidence is that a realistic provider replacement left a sensor's output and direct grants unchanged but changed its ability to influence host state. Review surfaced that distinction, and selecting the former approval prevented the effect.
+
+### Architecture and enforcement
+
+| Question | Assessment |
+|---|---|
+| Did the architecture work? | Yes within the registered WIT boundary. One validated composition drives analysis, prelinking, allocation, authorization and contract projection. |
+| Are permissions enforced? | The store identifies the writer. Revocation leaves the map empty. No reachability result grants a write. The actual grant permits arbitrary numeric keys. |
+| Can reviewers explain indirect authority? | The witness links sensor to sink and its grant. Offline comparison retains every reachable holder. A path cannot prove the guest will exercise it. |
+| Can a reviewed composition be verified? | Locked execution checks the complete profile, declarations and compiled bytes before initialization and consumes the retained preparation. A trusted approval channel remains essential. |
+| Are meaningful changes visible? | The update changes binary, direct grant, reachable holder and host operation allowance. A standalone sensor rebuild separately produced an artifact-only change. |
+| Are budgets enforceable? | The one-call preview and two-operation recorder completed. With one allowed host attempt the updated guest terminated before writing. The inherited adversarial suite covers exhaustion, initialization, denial, ABI failures and deadline cleanup. Native compilation and process memory require external controls. |
+
+### Developer value
+
+| Question | Assessment |
+|---|---|
+| Can an independent guest do useful work? | A standalone sensor converted ADC readings to percentages. The modified calibration returned 75 for 1500. No internal runtime edits were needed. |
+| Does the example justify separate principals? | Yes for reviewing a recorder allowed to affect controller state. The map is transient and a compromised sensor can fabricate readings. A pure calculation without an authority boundary would gain less. |
+| Is the workflow understandable? | Local scripted checks cover onboarding and rejection. Human comprehension remains unmeasured. Developers still need to distinguish service errors from runtime termination and a lock from a trusted approval. |
+| Are the docs sufficient? | The [index](README.md) links runnable tutorials, review, embedding, deployment and reference material. Commands and relative file links were checked. An independent reader has yet to evaluate them. |
+| Can SUNDER be evaluated independently? | The extracted Linux bundle ran with a minimal PATH and no Rust build step. The separate starter required the pinned Rust toolchain. Cross-distribution compatibility remains unverified. |
+| Is it differentiated? | The [comparison](evaluation.md) found a useful integrated review decision for this interface. Existing tools cover important individual steps. The experiments establish neither broad superiority nor demand for a second general-purpose runtime. |
+
+### Decision and next evidence
+
+The [measurements](benchmarks.md) put verification including preparation at about 10.56 ms median and prepared execution at 0.78 ms for the recorder. These costs can fit occasional one-shot evaluations. They give little evidence about sustained sensor ingestion. The [Linux worker](guides/deployment.md) also verified and executed the recorder under a 1 GiB address-space ceiling. Compilation overhead, scheduler variation, the hidden Wasmtime signature helper, a single service port and the limited usefulness of a transient map remain risks.
+
+Public distribution requires a maintainer license decision, dependency notice review and a confirmed private security reporting route. Run hosted CI on the selected revision and validate packaging on another Linux installation before announcing availability. No hosted run or external adoption is claimed.
+
+The next investment should be a bounded evaluation. Give unfamiliar developers the preview, recorder and an artifact-only replacement. Record whether they can identify the writer, describe its actual scope, notice the budget change, reject the stale lock and adopt exactly the intended candidate. Compare their decisions with their usual embedding workflow. If reviewers want the analysis but prefer existing hosts, prioritize integration research before extending the runtime.

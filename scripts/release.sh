@@ -20,6 +20,8 @@ else
 fi
 scripts/stage.sh "$root/moisture"
 cp scripts/worker.sh "$root/"
+sed -e 's|../../INSTALL.md|INSTALL.md|' -e 's|../manifest.md|wit/demo.wit|' \
+    docs/tutorials/component.md >"$root/COMPONENT.md"
 mkdir -p "$root/wit" "$root/sensor/src"
 cp wit/demo.wit "$root/wit/"
 cp components/sensor/Cargo.toml "$root/sensor/"
@@ -28,7 +30,7 @@ sed -i 's|../../wit|../wit|' "$root/sensor/src/lib.rs"
 cp rust-toolchain.toml "$root/"
 cp Cargo.lock "$root/sensor/"
 # Resolve just the standalone starter from already fetched locked versions.
-(cd "$root/sensor" && cargo metadata --format-version 1 --offline >/dev/null)
+(cd "$root/sensor" && cargo metadata --format-version 1 --filter-platform wasm32-wasip2 --offline >/dev/null)
 git rev-parse HEAD >"$root/REVISION"
 tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' \
     -C "$tmp" -cf - "$name" | gzip -n >"$tmp/$name.tar.gz"
@@ -40,7 +42,8 @@ smoke=$PWD/scripts/smoke.sh
 (cd "$installed/sensor" && cargo build --release --locked --offline --target wasm32-wasip2)
 cp "$installed/sensor/target/wasm32-wasip2/release/sunder_sensor.wasm" "$installed/moisture/"
 (cd "$installed/moisture" && "$installed/sunder" lock update.toml --output rebuilt.lock &&
-    "$installed/sunder" run update.toml --locked --lockfile rebuilt.lock --sample 2000)
+    "$installed/sunder" run update.toml --locked --lockfile rebuilt.lock --sample 2000 >rebuilt.txt &&
+    grep -Fx 'Protected map: {1: 50}' rebuilt.txt)
 mv "$tmp/$name.tar.gz" "$dist/"
 cd "$dist"
 sha256sum "$name.tar.gz" >"$name.tar.gz.sha256"

@@ -16,3 +16,5 @@ cd sunder-0.5.0-linux-x86_64
 ```
 
 Both return 50. Only the second writes slot 1. To install for one account, choose an unused destination on PATH and run `install -Dm755 sunder "$HOME/.local/bin/sunder"`. Keep the moisture directory together. The demo command expects the source tree. If the loader cannot start the trusted binary, check `ldd ./sunder` and build from source on your host if needed. Keep the included Rust toolchain file and wit directory beside sensor for independent guest builds.
+
+To build your own guest, open COMPONENT.md inside the archive. A fresh build can change artifact identity. Create and review a separate contract before executing it. The release script exercises that workflow with the bundled starter in a temporary directory.
