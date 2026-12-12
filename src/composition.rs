@@ -88,6 +88,7 @@ impl Composition {
         let engine = Engine::new(
             wasmtime::Config::new()
                 .consume_fuel(true)
+                .epoch_interruption(true)
                 .max_wasm_stack(128 << 10),
         )?;
         let mut remaining = crate::input::TOTAL;

@@ -22,6 +22,9 @@ pub enum Classification {
     ExecutionSemantics,
     Entrypoint,
     CompositionIdentity,
+    ResourceLimitsRelaxed,
+    ResourceLimitsTightened,
+    ResourcePolicyChanged,
 }
 
 #[derive(Serialize, Debug, PartialEq, Eq)]
@@ -37,6 +40,19 @@ pub enum BindingEdit {
 #[derive(Serialize, Debug)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Change<'a> {
+    Profile {
+        previous_schema: u32,
+        candidate_schema: u32,
+        previous: &'a str,
+        candidate: &'a str,
+    },
+    Resource {
+        component: Option<&'a str>,
+        field: &'static str,
+        previous: Option<u64>,
+        candidate: Option<u64>,
+        classification: Classification,
+    },
     Component {
         component: &'a str,
         added: bool,
@@ -96,15 +112,83 @@ impl<'a> Diff<'a> {
         let a = old.payload();
         let b = new.payload();
         let mut diff = Self {
-            schema_version: 1,
+            schema_version: 2,
             previous: old.id(),
             candidate: new.id(),
             changes: vec![],
             classifications: BTreeSet::new(),
         };
+        if a.adapter != b.adapter {
+            diff.add(
+                ExecutionSemantics,
+                Change::Profile {
+                    previous_schema: a.schema_version,
+                    candidate_schema: b.schema_version,
+                    previous: &a.adapter,
+                    candidate: &b.adapter,
+                },
+            );
+        }
+        macro_rules! compare_fields {
+ ($component:expr,$left:expr,$right:expr,$($field:ident),+)=>{{
+ let left=$left;let right=$right;
+ $(
+ let previous=left.map(|l|l.$field);
+ let candidate=right.map(|r|r.$field);
+ if previous!=candidate{
+ let classification=match (previous,candidate){
+ (Some(x),Some(y)) if x<y=>ResourceLimitsRelaxed,
+ (Some(_),Some(_))=>ResourceLimitsTightened,
+ _=>ResourcePolicyChanged,
+ };
+ diff.add(classification,Change::Resource{component:$component,field:stringify!($field),previous,candidate,classification});
+ }
+ )+
+ }}
+ }
+        compare_fields!(
+            None,
+            a.resources.as_ref(),
+            b.resources.as_ref(),
+            fuel,
+            memory_bytes,
+            table_elements,
+            memories_per_store,
+            tables_per_store,
+            instances_per_store,
+            max_host_calls,
+            max_component_calls,
+            max_call_depth,
+            max_observations,
+            max_protected_entries,
+            deadline_ms
+        );
+        let left: BTreeMap<_, _> = a
+            .components
+            .iter()
+            .map(|i| (i.id.as_str(), i.allocation.as_ref()))
+            .collect();
+        let right: BTreeMap<_, _> = b
+            .components
+            .iter()
+            .map(|i| (i.id.as_str(), i.allocation.as_ref()))
+            .collect();
+        for id in union(&left, &right) {
+            compare_fields!(
+                Some(id),
+                left.get(id).copied().flatten(),
+                right.get(id).copied().flatten(),
+                fuel,
+                memory_bytes,
+                table_elements
+            );
+        }
         if a.composition != b.composition {
             diff.add(
                 CompositionIdentity,
+                ResourceLimitsRelaxed,
+                ResourceLimitsTightened,
+                ResourcePolicyChanged,
                 Change::Composition {
                     previous: &a.composition,
                     candidate: &b.composition,
@@ -309,6 +393,38 @@ impl Display for Diff<'_> {
         )?;
         for change in &self.changes {
             match change {
+                Change::Profile {
+                    previous_schema,
+                    candidate_schema,
+                    previous,
+                    candidate,
+                } => writeln!(
+                    f,
+                    "Execution profile: schema {previous_schema} {previous} => schema {candidate_schema} {candidate}"
+                )?,
+                Change::Resource {
+                    component,
+                    field,
+                    previous,
+                    candidate,
+                    classification,
+                } => {
+                    let label =
+                        |v: Option<u64>| v.map_or_else(|| "unrecorded".into(), |n| n.to_string());
+                    let direction = match classification {
+                        Classification::ResourceLimitsRelaxed => "relaxed",
+                        Classification::ResourceLimitsTightened => "tightened",
+                        _ => "policy changed",
+                    };
+                    writeln!(
+                        f,
+                        "Resource {} {field}: {} => {} ({direction})",
+                        component
+                            .map_or_else(|| "invocation".into(), |id| format!("component {id}")),
+                        label(*previous),
+                        label(*candidate)
+                    )?;
+                }
                 Change::Component { component, added } => writeln!(
                     f,
                     "Component {} {component}",

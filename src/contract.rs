@@ -309,6 +309,9 @@ impl Verified {
         }
         Ok(Self(policy))
     }
+    pub fn report(self) -> crate::runtime::Execution {
+        crate::runtime::invoke(self.0, 42)
+    }
     pub fn execute(self) -> Result<Outcome> {
         execute(self.0, 42)
     }

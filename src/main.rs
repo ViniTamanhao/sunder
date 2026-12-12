@@ -21,7 +21,7 @@ const HELP: &str = "Usage: sunder validate MANIFEST
        sunder explain MANIFEST COMPONENT CAPABILITY
        sunder lock MANIFEST [--output FILE] [--force]
        sunder verify MANIFEST [--lockfile FILE] [--expect-contract DIGEST]
-       sunder run MANIFEST [--locked [--lockfile FILE] [--expect-contract DIGEST]]
+       sunder run MANIFEST [--locked [--lockfile FILE] [--expect-contract DIGEST]] [--format text|json]
        sunder inspect-lock FILE
        sunder diff PREVIOUS CANDIDATE [--format text|json] [--check]
        sunder demo [--revoke-grant|--remove-binding]
@@ -197,6 +197,31 @@ fn lock_path(path: &str, override_path: Option<&str>) -> PathBuf {
         PathBuf::from,
     )
 }
+fn display_run(
+    execution: sunder::runtime::Execution,
+    contract: Option<&Digest>,
+    json: bool,
+) -> Result<ExitCode> {
+    let failed = execution.failure.is_some();
+    if json {
+        let report = serde_json::json!({"schema_version":1,"mode":if contract.is_some(){"locked"}else{"unlocked"},"contract_id":contract,"status":if failed{"terminated"}else{"completed"},"execution":execution,"usage":execution.observations.usage});
+        println!("{report}");
+    } else {
+        if let Some(reason) = execution.failure {
+            eprintln!(
+                "Terminated during {} in {} ({reason})",
+                execution.phase, execution.component
+            );
+        }
+        show_outcome(execution.into_result()?);
+    }
+    Ok(if failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
 fn run(args: &[&str]) -> Result<ExitCode> {
     match args {
         ["--help" | "-h"] => println!("{HELP}"),
@@ -214,11 +239,30 @@ fn run(args: &[&str]) -> Result<ExitCode> {
         ["run", path] => run_manifest(Path::new(path))?,
         [cmd @ ("verify" | "run"), path, options @ ..] => {
             let flags: &[&str] = if *cmd == "run" { &["--locked"] } else { &[] };
-            let options = parse_options(options, flags, &["--lockfile", "--expect-contract"])?;
+            let keys: &[&str] = if *cmd == "run" {
+                &["--lockfile", "--expect-contract", "--format"]
+            } else {
+                &["--lockfile", "--expect-contract"]
+            };
+            let options = parse_options(options, flags, keys)?;
+            let format = options.get("--format").copied().unwrap_or("text");
             ensure!(
-                *cmd != "run" || options.contains_key("--locked"),
-                "contract options require --locked"
+                matches!(format, "text" | "json"),
+                "unknown execution format"
             );
+            let json = format == "json";
+            if *cmd == "run" && !options.contains_key("--locked") {
+                ensure!(
+                    !options.contains_key("--lockfile")
+                        && !options.contains_key("--expect-contract"),
+                    "contract options require --locked"
+                );
+                return display_run(
+                    sunder::runtime::run_unlocked(Composition::load(path)?),
+                    None,
+                    json,
+                );
+            }
             let file = lock_path(path, options.get("--lockfile").copied());
             let pin = options
                 .get("--expect-contract")
@@ -227,9 +271,11 @@ fn run(args: &[&str]) -> Result<ExitCode> {
                 .transpose()?;
             let expected = Contract::read(&file)?;
             let verified = Verified::verify(Path::new(path), &expected, pin.as_ref())?;
-            println!("Verified {}", expected.id());
+            if !json {
+                println!("Verified {}", expected.id());
+            }
             if *cmd == "run" {
-                show_outcome(verified.execute()?);
+                return display_run(verified.report(), Some(expected.id()), json);
             }
         }
         ["inspect-lock", path] => {

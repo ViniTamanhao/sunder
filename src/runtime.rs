@@ -30,6 +30,7 @@ type SampleFunc = TypedFunc<(u16,), (Result<u32, ()>,)>;
 type Provider = Arc<Mutex<Live>>;
 
 struct Caller {
+    quota: crate::limits::Quota,
     id: String,
     policy: Arc<Composition>,
     observations: Arc<Mutex<Observations>>,
@@ -47,7 +48,10 @@ impl Caller {
 impl protected_kv::Host for Caller {
     fn put(&mut self, key: u32, value: u32) -> Result<Result<(), protected_kv::ErrorCode>> {
         Ok(
-            if self.observations()?.put(&self.policy, &self.id, key, value) {
+            if self
+                .observations()?
+                .put(&self.policy, &self.id, key, value)?
+            {
                 Ok(())
             } else {
                 Err(protected_kv::ErrorCode::PermissionDenied)
@@ -62,12 +66,16 @@ impl storage::Host for Caller {
             .try_lock()
             .map_err(|_| format_err!("provider unavailable during synchronous call"))?;
         let id = live.store.data().id.clone();
-        self.observations()?
-            .calls
-            .push((self.id.clone(), id.clone()));
         let func = live.service.context("missing validated service")?;
-        Ok(func
-            .call(&mut live.store, (sample,))
+        self.observations()?
+            .enter(&self.policy.manifest.resources, &self.id, &id)?;
+        // Restore the depth on both return paths without holding the ledger across Wasm.
+        let result = func.call(&mut live.store, (sample,)).and_then(|v| {
+            check_balance(&live.store)?;
+            Ok(v)
+        });
+        self.observations()?.leave(&self.id, result.is_ok())?;
+        Ok(result
             .with_context(|| format!("{} calling {id}.record-sample", self.id))?
             .0)
     }
@@ -189,6 +197,13 @@ pub(crate) fn prepare(
     })
 }
 
+// A final basic block can return with a saturated zero balance.
+fn check_balance(store: &Store<Caller>) -> Result<()> {
+    if store.get_fuel()? == 0 {
+        return Err(wasmtime::Error::new(crate::limits::Exhausted("fuel")));
+    }
+    Ok(())
+}
 struct Live {
     store: Store<Caller>,
     service: Option<SampleFunc>,
@@ -202,12 +217,112 @@ pub struct Outcome {
 }
 
 pub fn execute(composition: Composition, sample: u16) -> Result<Outcome> {
-    let policy = Arc::new(composition);
+    invoke(composition, sample).into_result()
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct Execution {
+    pub resources: crate::resources::Limits,
+    pub allocations: BTreeMap<String, crate::resources::Allocation>,
+    pub receipt: Option<u32>,
+    pub failure: Option<&'static str>,
+    pub phase: &'static str,
+    pub component: String,
+    pub protected_entries: usize,
+    #[serde(skip)]
+    pub observations: Observations,
+    #[serde(skip)]
+    error: Option<wasmtime::Error>,
+}
+impl Execution {
+    pub fn into_result(self) -> Result<Outcome> {
+        if let Some(e) = self.error {
+            return Err(e);
+        }
+        Ok(Outcome {
+            receipt: self.receipt,
+            observations: self.observations,
+        })
+    }
+}
+fn classify(e: &wasmtime::Error) -> &'static str {
+    use wasmtime::Trap;
+    if let Some(limit) = e.downcast_ref::<crate::limits::Exhausted>() {
+        return limit.0;
+    }
+    match e.downcast_ref::<Trap>() {
+        Some(Trap::OutOfFuel) => "fuel",
+        Some(Trap::Interrupt) => "deadline_ms",
+        Some(Trap::StackOverflow) => "wasm_stack",
+        Some(_) => "guest_trap",
+        // 51.0.1 exposes core count failures only as messages.
+        None if e
+            .chain()
+            .any(|c| c.to_string().starts_with("resource limit exceeded: ")) =>
+        {
+            "resource_count"
+        }
+        None => "runtime_error",
+    }
+}
+pub(crate) fn invoke(composition: Composition, sample: u16) -> Execution {
+    let resources = composition.manifest.resources.clone();
+    let allocations = composition.allocations.clone();
+    let ledger = Arc::new(Mutex::new(Observations::default()));
+    let shared = ledger.clone();
+    let result = std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(move || run(Arc::new(composition), sample, shared))
+        .map_err(wasmtime::Error::from)
+        .and_then(|t| {
+            t.join()
+                .map_err(|_| format_err!("execution worker failed"))?
+        });
+    let mut observations = std::mem::take(&mut *ledger.lock().unwrap_or_else(|e| e.into_inner()));
+    if result.is_err() {
+        observations.usage.fuel_used.clear();
+    }
+    Execution {
+        resources,
+        allocations,
+        phase: observations.phase,
+        component: observations.component.clone(),
+        protected_entries: observations.values.len(),
+        observations,
+        receipt: result.as_ref().ok().copied().flatten(),
+        failure: result.as_ref().err().map(classify),
+        error: result.err(),
+    }
+}
+pub fn run_unlocked(composition: Composition) -> Execution {
+    invoke(composition, 42)
+}
+fn run(
+    policy: Arc<Composition>,
+    sample: u16,
+    observations: Arc<Mutex<Observations>>,
+) -> Result<Option<u32>> {
     let entry = policy.entrypoint().context("run requires an entrypoint")?;
-    let observations = Arc::new(Mutex::new(Observations::default()));
+    let engine = policy
+        .prepared
+        .values()
+        .next()
+        .context("missing component")?
+        .pre
+        .engine()
+        .clone();
+    let deadline = crate::deadline::Deadline::start(engine, policy.manifest.resources.deadline_ms)?;
     let mut instances: BTreeMap<&str, Provider> = BTreeMap::new();
     for id in &policy.order {
-        let checked = &policy.prepared[id];
+        let checked = policy.prepared.get(id).context("missing preparation")?;
+        {
+            let mut o = observations
+                .lock()
+                .map_err(|_| format_err!("ledger unavailable"))?;
+            o.component = id.clone();
+            o.phase = "initialization";
+        }
+        let allocation = policy.allocations.get(id).context("missing allocation")?;
         let provider = policy
             .bindings()
             .iter()
@@ -222,23 +337,26 @@ pub fn execute(composition: Composition, sample: u16) -> Result<Outcome> {
         let mut store = Store::new(
             checked.pre.engine(),
             Caller {
+                quota: crate::limits::Quota {
+                    limits: policy.manifest.resources.clone(),
+                    remaining: allocation.clone(),
+                },
                 id: id.clone(),
                 policy: policy.clone(),
                 observations: observations.clone(),
                 provider,
             },
         );
-        store.set_fuel(
-            policy
-                .allocations
-                .get(id)
-                .context("missing allocation")?
-                .fuel,
-        )?;
+        store.limiter(|c| &mut c.quota);
+        store.set_fuel(allocation.fuel)?;
+        store.set_epoch_deadline(1);
+        // A store created after the watchdog fired would otherwise target epoch two.
+        deadline.check()?;
         let instance = checked
             .pre
             .instantiate(&mut store)
             .with_context(|| format!("initializing {id}"))?;
+        check_balance(&store)?;
         let mut resolve = |index| instance.get_typed_func(&mut store, index);
         let service = checked.service.map(&mut resolve).transpose()?;
         let run = checked.run.map(resolve).transpose()?;
@@ -251,18 +369,40 @@ pub fn execute(composition: Composition, sample: u16) -> Result<Outcome> {
             })),
         );
     }
-    let mut live = instances[entry.component.as_str()]
+    deadline.check()?;
+    let mut live = instances
+        .get(entry.component.as_str())
+        .context("missing entry store")?
         .try_lock()
         .map_err(|_| format_err!("entrypoint unavailable"))?;
     let run = live.run.context("missing validated entrypoint")?;
+    {
+        let mut o = live.store.data().observations()?;
+        o.phase = "entrypoint";
+        o.component = entry.component.clone();
+    }
     let receipt = run
         .call(&mut live.store, (sample,))
         .with_context(|| format!("calling {}.{}", entry.component, entry.export))?
         .0
         .ok();
-    let observations = std::mem::take(&mut *live.store.data().observations()?);
-    Ok(Outcome {
-        receipt,
-        observations,
-    })
+    deadline.check()?;
+    check_balance(&live.store)?;
+    drop(live);
+    let mut usage = observations
+        .lock()
+        .map_err(|_| format_err!("ledger unavailable"))?;
+    for (id, provider) in instances {
+        let live = provider.try_lock().map_err(|_| format_err!("busy store"))?;
+        let used = live
+            .store
+            .data()
+            .quota
+            .remaining
+            .fuel
+            .checked_sub(live.store.get_fuel()?)
+            .context("fuel balance increased")?;
+        usage.usage.fuel_used.insert(id.into(), used);
+    }
+    Ok(receipt)
 }
