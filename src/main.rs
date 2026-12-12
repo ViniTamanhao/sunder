@@ -12,7 +12,7 @@ use sunder::{
     contract::{Contract, Verified},
     diff::Diff,
     manifest::{Binding, WRITE},
-    runtime::{Outcome, execute},
+    runtime::{Outcome, run_unlocked},
 };
 use wasmtime::{Result, bail, ensure, error::Context};
 
@@ -142,11 +142,6 @@ fn inspect(args: &[&str]) -> Result<()> {
     Ok(())
 }
 
-fn run_manifest(path: &Path) -> Result<()> {
-    show_outcome(execute(Composition::load(path)?, 42)?);
-    Ok(())
-}
-
 fn show_outcome(result: Outcome) {
     for (caller, provider) in result.observations.calls {
         println!("Call: {caller} -> {provider}.record-sample");
@@ -202,6 +197,9 @@ fn display_run(
     contract: Option<&Digest>,
     json: bool,
 ) -> Result<ExitCode> {
+    if execution.phase == "preparation" {
+        return execution.into_result().map(|_| ExitCode::SUCCESS);
+    }
     let failed = execution.failure.is_some();
     if json {
         let report = serde_json::json!({
@@ -214,6 +212,13 @@ fn display_run(
         });
         println!("{report}");
     } else {
+        let usage = &execution.observations.usage;
+        if usage.dropped > 0 {
+            println!(
+                "Observations truncated: {} recorded, {} dropped",
+                usage.recorded, usage.dropped
+            );
+        }
         if let Some(reason) = execution.failure {
             eprintln!(
                 "Terminated during {} in {} ({reason})",
@@ -243,7 +248,7 @@ fn run(args: &[&str]) -> Result<ExitCode> {
             contract.write(&output, force)?;
             println!("Generated {} in {}", contract.id(), output.display());
         }
-        ["run", path] => run_manifest(Path::new(path))?,
+
         [cmd @ ("verify" | "run"), path, options @ ..] => {
             let flags: &[&str] = if *cmd == "run" { &["--locked"] } else { &[] };
             let keys: &[&str] = if *cmd == "run" {
@@ -264,11 +269,7 @@ fn run(args: &[&str]) -> Result<ExitCode> {
                         && !options.contains_key("--expect-contract"),
                     "contract options require --locked"
                 );
-                return display_run(
-                    sunder::runtime::run_unlocked(Composition::load(path)?),
-                    None,
-                    json,
-                );
+                return display_run(run_unlocked(Composition::load(path)?), None, json);
             }
             let file = lock_path(path, options.get("--lockfile").copied());
             let pin = options
@@ -321,7 +322,11 @@ fn run(args: &[&str]) -> Result<ExitCode> {
             }
         }
         ["demo", flags @ ..] if flags.len() <= 1 => {
-            run_manifest(&example(flags.first().copied())?)?
+            return display_run(
+                run_unlocked(Composition::load(example(flags.first().copied())?)?),
+                None,
+                false,
+            );
         }
         ["explain", path, id, cap] => {
             ensure!(*cap == WRITE, "unknown capability {cap}");

@@ -437,3 +437,56 @@ fn contract_resource_validation_and_mixed_changes() {
     let out = cli(p, &["inspect-lock", "invalid"], 1);
     assert!(String::from_utf8_lossy(&out.stderr).contains("outside store share"));
 }
+
+#[test]
+fn consistent_cli_reports() {
+    let d = fixture(
+        &guest("(func $s unreachable)(start $s)", ""),
+        "schema-version=1\nname='inspect'\n[components.a]\nartifact='a.wasm'",
+    );
+    let p = d.path();
+    cli(p, &["lock", "sunder.toml"], 0);
+    for locked in [false, true] {
+        for format in ["text", "json"] {
+            let mut args = vec!["run", "sunder.toml", "--format", format];
+            if locked {
+                args.push("--locked");
+            }
+            let out = cli(p, &args, 1);
+            let err = String::from_utf8(out.stderr).unwrap();
+            assert!(
+                err.contains("run requires an entrypoint")
+                    && !err.contains("Terminated")
+                    && !err.contains("initializing")
+            );
+            if format == "json" {
+                assert!(out.stdout.is_empty());
+            }
+        }
+    }
+    let multi = include_str!("../examples/multi-hop/sunder.toml").replace(
+        "../../target",
+        concat!(env!("CARGO_MANIFEST_DIR"), "/target"),
+    );
+    for (limit, code) in [
+        ("", 0),
+        ("max_host_calls=4\nmax_protected_entries=1", 0),
+        ("max_host_calls=3", 1),
+    ] {
+        fs::write(
+            p.join("sunder.toml"),
+            format!("{multi}\n[resources]\nmax_observations=1\n{limit}"),
+        )
+        .unwrap();
+        let plain = cli(p, &["run", "sunder.toml"], code);
+        let explicit = cli(p, &["run", "sunder.toml", "--format", "text"], code);
+        assert_eq!(plain, explicit);
+        let json = cli(p, &["run", "sunder.toml", "--format", "json"], code);
+        let report: Value = serde_json::from_slice(&json.stdout).unwrap();
+        let dropped = if code == 0 { 3 } else { 2 };
+        assert_eq!(report["usage"]["dropped"], dropped);
+        assert!(String::from_utf8(plain.stdout).unwrap().contains(&format!(
+            "Observations truncated: 1 recorded, {dropped} dropped"
+        )));
+    }
+}

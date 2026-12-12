@@ -270,11 +270,26 @@ fn classify(e: &wasmtime::Error) -> &'static str {
 pub(crate) fn invoke(composition: Composition, sample: u16) -> Execution {
     let resources = composition.manifest.resources.clone();
     let allocations = composition.allocations.clone();
+    let Some(entry) = composition.entrypoint().cloned() else {
+        return Execution {
+            resources,
+            allocations,
+            receipt: None,
+            failure: Some("missing_entrypoint"),
+            phase: "preparation",
+            component: String::new(),
+            protected_entries: 0,
+            observations: Observations::default(),
+            error: Some(format_err!(
+                "run requires an entrypoint; declare [entrypoint] with component and export or use inspect"
+            )),
+        };
+    };
     let ledger = Arc::new(Mutex::new(Observations::default()));
     let shared = ledger.clone();
     let result = std::thread::Builder::new()
         .stack_size(16 << 20)
-        .spawn(move || run(Arc::new(composition), sample, shared))
+        .spawn(move || run(Arc::new(composition), entry, sample, shared))
         .map_err(wasmtime::Error::from)
         .and_then(|t| {
             t.join()
@@ -303,10 +318,10 @@ pub fn run_unlocked(composition: Composition) -> Execution {
 }
 fn run(
     policy: Arc<Composition>,
+    entry: crate::manifest::Entry,
     sample: u16,
     observations: Arc<Mutex<Observations>>,
 ) -> Result<Option<u32>> {
-    let entry = policy.entrypoint().context("run requires an entrypoint")?;
     let engine = policy
         .prepared
         .values()
