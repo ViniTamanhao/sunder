@@ -118,7 +118,7 @@ impl<'a> Diff<'a> {
             changes: vec![],
             classifications: BTreeSet::new(),
         };
-        if a.adapter != b.adapter {
+        if (a.schema_version, &a.adapter) != (b.schema_version, &b.adapter) {
             diff.add(
                 ExecutionSemantics,
                 Change::Profile {

@@ -358,6 +358,26 @@ mod tests {
         );
     }
     #[test]
+    fn profile_changes_are_independent() {
+        use crate::diff::{Change, Diff};
+        let old = Contract::parse(GOLD.as_bytes()).unwrap();
+        for schema_only in [true, false] {
+            // Synthetic future records isolate each comparison independently of validation.
+            let mut new = Contract::parse(GOLD.as_bytes()).unwrap();
+            if schema_only {
+                new.0.contract.schema_version += 1;
+            } else {
+                new.0.contract.adapter.push_str("-next");
+            }
+            let diff = Diff::compare(&old, &new);
+            assert!(matches!(diff.changes.as_slice(), [Change::Profile { .. }]));
+            assert_eq!(
+                serde_json::to_value(diff).unwrap()["classifications"],
+                serde_json::json!(["execution_semantics"])
+            );
+        }
+    }
+    #[test]
     fn strict_json_and_declarations() {
         for (original, replacement, message) in [
             (
