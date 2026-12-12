@@ -258,9 +258,9 @@ fn classify(e: &wasmtime::Error) -> &'static str {
         Some(Trap::StackOverflow) => "wasm_stack",
         Some(_) => "guest_trap",
         // 51.0.1 exposes core count failures only as messages.
-        None if e
-            .chain()
-            .any(|c| c.to_string().starts_with("resource limit exceeded: ")) =>
+        None if e.chain().any(|c| {
+            crate::diagnostic::bounded(format_args!("{c}")).starts_with("resource limit exceeded: ")
+        }) =>
         {
             "resource_count"
         }

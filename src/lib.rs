@@ -5,6 +5,7 @@ mod broker;
 pub mod composition;
 pub mod contract;
 mod deadline;
+pub mod diagnostic;
 pub mod diff;
 mod input;
 mod limits;

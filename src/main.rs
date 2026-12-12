@@ -357,8 +357,8 @@ fn main() -> ExitCode {
     match args.and_then(|a| run(&a)) {
         Ok(code) => code,
         Err(e) => {
-            let message = format!("{e:#}");
-            eprintln!("sunder: {}", message.chars().take(8192).collect::<String>());
+            let message = sunder::diagnostic::bounded(format_args!("{e:#}"));
+            eprintln!("sunder: {message}");
             ExitCode::FAILURE
         }
     }
