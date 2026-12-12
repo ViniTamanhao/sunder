@@ -48,3 +48,9 @@ For isolated verification export a tracked snapshot into a new directory with no
 Install GNU coreutils for timeout and mkfifo. The standard check runs tests/adversarial.rs including real WAT compilation and supervised child CLIs. No privileged operations are needed. Run the focused suite with `cargo test --locked --test adversarial`. The guest compilation step remains mandatory. Run `scripts/benchmark.sh` with Python 3 for the separate optimized measurements. Only the trusted benchmark can instantiate its fixed core loop without metering.
 
 For a clean rebuild clone locally with `git clone --no-local . /tmp/sunder-clean` into a fresh location, then run scripts/check.sh there with no inherited CARGO_TARGET_DIR. The isolated run can reuse the registry. Keep both canonical vectors and run the release substitution workflow on changes to preparation. [Measured results](benchmarks.md)
+
+## Verification record for 0.4.0
+
+The baseline is 2c66f73. The release measurements use 26f431f, before additional negative tests and an error-formatting cap. The final implementation and test tree is b8e8493. Review the full change range. Intermediate commits stage the enforcement features, and 88ee926 captured a partially edited diff call that fails to compile. Its immediate successor 2242747 fixes the call. History was preserved.
+
+Both the working tree and a separate local clone of b8e8493 starting without target/ passed scripts/check.sh. The 45 tests comprised 13 library tests, nine adversarial subprocess tests, three CLI tests, nine contract tests, ten execution tests and one concurrent isolation test. Workspace formatting, native and guest Clippy with warnings denied, four release guest builds, native release and substitution passed. All four guest binaries compared byte-for-byte equal across these builds. The isolated host verified the checked-in format 2 multi-hop record. This is evidence about these builds only.
