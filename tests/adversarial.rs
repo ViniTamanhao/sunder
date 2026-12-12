@@ -81,6 +81,18 @@ fn initialization_entry_and_deadline() {
 }
 #[test]
 fn allocations() {
+    let d = fixture(
+        include_str!("fixtures/flood.wat"),
+        &format!("{BASE}[resources]\ninstances_per_store=1"),
+    );
+    run(&d, "resource_count");
+    let d = fixture(
+        &guest("(memory 1)", ""),
+        &format!("{BASE}[resources]\nmemory_bytes=131072"),
+    );
+    let v = run(&d, "");
+    assert_eq!(v["usage"]["memory_reserved"]["a"], 131072);
+
     for (module, body, policy, reason) in [
         ("", "", "memory_bytes=65535", "memory_bytes"),
         (

@@ -11,6 +11,8 @@ pub struct Usage {
     pub denied_writes: u64,
     pub recorded: u64,
     pub dropped: u64,
+    pub memory_reserved: BTreeMap<String, u64>,
+    pub table_reserved: BTreeMap<String, u64>,
     pub fuel_used: BTreeMap<String, u64>,
 }
 #[derive(Default, Debug)]
@@ -29,7 +31,7 @@ fn increment(n: &mut u64) -> Result<()> {
     Ok(())
 }
 impl Observations {
-    fn attempt(&mut self, l: &Limits, service: bool) -> Result<()> {
+    pub(crate) fn attempt(&mut self, l: &Limits, service: bool) -> Result<()> {
         increment(&mut self.usage.host_attempts)?;
         if service {
             increment(&mut self.usage.component_attempts)?;
@@ -50,7 +52,6 @@ impl Observations {
         Ok(true)
     }
     pub(crate) fn enter(&mut self, l: &Limits, caller: &str, provider: &str) -> Result<()> {
-        self.attempt(l, true)?;
         let next = self.depth.checked_add(1).context("depth overflow")?;
         check(next, l.max_call_depth, "max_call_depth")?;
         if self.retain(l)? {

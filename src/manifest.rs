@@ -137,6 +137,9 @@ impl Manifest {
 
     /// Remove providers before their consumers. Unresolved nodes imply a cycle.
     pub(crate) fn provider_order(&self) -> Result<Vec<String>> {
+        self.topology(true)
+    }
+    pub(crate) fn topology(&self, enforce_depth: bool) -> Result<Vec<String>> {
         // The registry admits one service import per consumer. Walk each chain
         // iteratively and append the uninitialized suffix in provider-first order.
         let providers: BTreeMap<_, _> = self
@@ -168,6 +171,9 @@ impl Manifest {
                 initialized.insert(id);
                 order.push(id.to_owned());
             }
+        }
+        if !enforce_depth {
+            return Ok(order);
         }
         let mut depths = BTreeMap::new();
         for id in &order {

@@ -130,7 +130,7 @@ impl Payload {
             bindings: self.bindings.clone(),
         };
         declarations.validate_declarations()?;
-        declarations.provider_order()?;
+        declarations.topology(self.schema_version == 2)?;
         for i in &self.components {
             let d = declarations
                 .components

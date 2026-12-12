@@ -61,6 +61,8 @@ impl protected_kv::Host for Caller {
 }
 impl storage::Host for Caller {
     fn record_sample(&mut self, sample: u16) -> Result<Result<u32, ()>> {
+        self.observations()?
+            .attempt(&self.policy.manifest.resources, true)?;
         let provider = self.provider.as_ref().context("unbound storage import")?;
         let mut live = provider
             .try_lock()
@@ -281,6 +283,8 @@ pub(crate) fn invoke(composition: Composition, sample: u16) -> Execution {
     let mut observations = std::mem::take(&mut *ledger.lock().unwrap_or_else(|e| e.into_inner()));
     if result.is_err() {
         observations.usage.fuel_used.clear();
+        observations.usage.memory_reserved.clear();
+        observations.usage.table_reserved.clear();
     }
     Execution {
         resources,
@@ -339,7 +343,7 @@ fn run(
             Caller {
                 quota: crate::limits::Quota {
                     limits: policy.manifest.resources.clone(),
-                    remaining: allocation.clone(),
+                    remaining: allocation.into(),
                 },
                 id: id.clone(),
                 policy: policy.clone(),
@@ -389,20 +393,28 @@ fn run(
     deadline.check()?;
     check_balance(&live.store)?;
     drop(live);
-    let mut usage = observations
+    let mut ledger = observations
         .lock()
         .map_err(|_| format_err!("ledger unavailable"))?;
     for (id, provider) in instances {
         let live = provider.try_lock().map_err(|_| format_err!("busy store"))?;
-        let used = live
-            .store
-            .data()
-            .quota
-            .remaining
+        let remaining = &live.store.data().quota.remaining;
+        let allocation = policy.allocations.get(id).context("missing allocation")?;
+        let used = allocation
             .fuel
             .checked_sub(live.store.get_fuel()?)
             .context("fuel balance increased")?;
-        usage.usage.fuel_used.insert(id.into(), used);
+        let memory = allocation
+            .memory_bytes
+            .checked_sub(remaining.memory_bytes)
+            .context("memory balance increased")?;
+        let table = allocation
+            .table_elements
+            .checked_sub(remaining.table_elements)
+            .context("table balance increased")?;
+        ledger.usage.fuel_used.insert(id.into(), used);
+        ledger.usage.memory_reserved.insert(id.into(), memory);
+        ledger.usage.table_reserved.insert(id.into(), table);
     }
     Ok(receipt)
 }

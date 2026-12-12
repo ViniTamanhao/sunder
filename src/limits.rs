@@ -18,7 +18,19 @@ pub(crate) fn check(value: u64, limit: u64, name: &'static str) -> Result<()> {
 }
 pub(crate) struct Quota {
     pub limits: Limits,
-    pub remaining: Allocation,
+    pub remaining: Capacity,
+}
+pub(crate) struct Capacity {
+    pub memory_bytes: u64,
+    pub table_elements: u64,
+}
+impl From<&Allocation> for Capacity {
+    fn from(a: &Allocation) -> Self {
+        Self {
+            memory_bytes: a.memory_bytes,
+            table_elements: a.table_elements,
+        }
+    }
 }
 fn reserve(balance: &mut u64, old: usize, new: usize, name: &'static str) -> Result<bool> {
     let delta = new
