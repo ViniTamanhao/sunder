@@ -1,4 +1,7 @@
 //! Trusted synthetic workloads only. No external command-line inputs.
+// Compile the production reader here without making its caller-selected limit public.
+#[path = "../src/input.rs"]
+mod input;
 use std::{fs, hint::black_box, path::Path, time::Instant};
 use sunder::{
     artifact::Digest,
@@ -27,8 +30,39 @@ fn main() {
     println!("microseconds                  median        p95");
     let path = Path::new("examples/multi-hop/sunder.toml");
     let artifact = "target/wasm32-wasip2/release/sunder_plugin.wasm";
-    let bytes = fs::read(artifact).unwrap();
-    let source = fs::read_to_string(path).unwrap();
+    let bounded_plugin =
+        || input::read(Path::new(artifact), input::ARTIFACT.min(input::TOTAL)).unwrap();
+    let bytes = bounded_plugin();
+    let source = String::from_utf8(input::read(path, input::MANIFEST).unwrap()).unwrap();
+    measure(
+        "bounded manifest",
+        || (),
+        |_| {
+            black_box(input::read(path, input::MANIFEST).unwrap());
+        },
+    );
+    measure(
+        "bounded lock",
+        || (),
+        |_| {
+            black_box(
+                input::read(
+                    Path::new("docs/examples/multi-hop-v2.lock"),
+                    input::CONTRACT,
+                )
+                .unwrap(),
+            );
+        },
+    );
+    measure(
+        "bounded plugin + hash",
+        || (),
+        |_| {
+            black_box(Digest::hash(&bounded_plugin()));
+        },
+    );
+    memory_probe(false);
+    memory_probe(true);
     measure(
         "parse TOML table",
         || (),
@@ -37,19 +71,13 @@ fn main() {
         },
     );
     measure(
-        "plugin read and hash",
+        "raw plugin + hash",
         || (),
         |_| {
             black_box(Digest::hash(&fs::read(artifact).unwrap()));
         },
     );
-    let engine = Engine::new(
-        Config::new()
-            .consume_fuel(true)
-            .epoch_interruption(true)
-            .max_wasm_stack(128 << 10),
-    )
-    .unwrap();
+    let engine = probe_engine(true);
     measure(
         "plugin compile",
         || (),
@@ -211,4 +239,90 @@ export='sunder:demo/storage@0.1.0'
             },
         );
     }
+}
+
+fn probe_engine(small: bool) -> Engine {
+    let mut config = Config::new();
+    config
+        .consume_fuel(true)
+        .epoch_interruption(true)
+        .max_wasm_stack(128 << 10);
+    if small {
+        config
+            .memory_reservation(2 << 20)
+            .memory_reservation_for_growth(2 << 20)
+            .memory_may_move(true);
+    }
+    Engine::new(&config).unwrap()
+}
+
+fn virtual_kib() -> u64 {
+    fs::read_to_string("/proc/self/status")
+        .unwrap()
+        .lines()
+        .find_map(|line| line.strip_prefix("VmSize:"))
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+
+// Vary only the Wasmtime reservation policy on a fixed, trusted core workload.
+fn memory_probe(small: bool) {
+    let label = if small { "2 MiB" } else { "default" };
+    let engine = probe_engine(small);
+    let bytes = wat::parse_str(
+        r#"(module (memory (export "memory") 17)
+ (func (export "load") (param i32)(result i32)(local i32)
+ (loop $loop local.get 0 i32.load8_u local.get 1 i32.add local.set 1
+ local.get 0 i32.const 1 i32.sub local.tee 0 br_if $loop) local.get 1))"#,
+    )
+    .unwrap();
+    let module = Module::new(&engine, &bytes).unwrap();
+    let instantiate = || {
+        let mut store = Store::new(&engine, ());
+        store.set_epoch_deadline(1);
+        store.set_fuel(100_000_000).unwrap();
+        let instance = Instance::new(&mut store, &module, &[]).unwrap();
+        (store, instance)
+    };
+    measure(
+        &format!("{label} memory init"),
+        || (),
+        |_| {
+            black_box(instantiate());
+        },
+    );
+    let before = virtual_kib();
+    let (mut store, instance) = instantiate();
+    let memory = instance.get_memory(&mut store, "memory").unwrap();
+    let initial = virtual_kib();
+    assert_eq!(memory.grow(&mut store, 32).unwrap(), 17);
+    println!(
+        "{label} VmSize KiB before={before} initial={initial} grown={}",
+        virtual_kib()
+    );
+    let load = instance
+        .get_typed_func::<i32, i32>(&mut store, "load")
+        .unwrap();
+    measure(
+        &format!("{label} 50k loads"),
+        || (),
+        |_| assert_eq!(load.call(&mut store, 50000).unwrap(), 0),
+    );
+    measure(
+        &format!("{label} grow + teardown"),
+        instantiate,
+        |(mut s, i)| {
+            assert_eq!(
+                i.get_memory(&mut s, "memory")
+                    .unwrap()
+                    .grow(&mut s, 32)
+                    .unwrap(),
+                17
+            );
+        },
+    );
 }

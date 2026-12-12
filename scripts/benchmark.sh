@@ -1,13 +1,18 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+# Pin both the Cargo driver and the compiler used by its child processes.
+unset RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER CARGO_BUILD_RUSTC_WRAPPER CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER CARGO_BUILD_TARGET CARGO_TARGET_DIR CARGO_BUILD_TARGET_DIR
+export RUSTUP_TOOLCHAIN=1.100.1
+RUSTC=$(rustup which --toolchain "$RUSTUP_TOOLCHAIN" rustc)
+export RUSTC
 scripts/build-guests.sh
-cargo build --release --locked
+rustup run "$RUSTUP_TOOLCHAIN" cargo build --release --locked
 git rev-parse HEAD
 uname -sr
-rustc -V
+"$RUSTC" -Vv
 grep -m1 'model name' /proc/cpuinfo
-timeout 600 cargo bench --locked --bench measure
+timeout 600 rustup run "$RUSTUP_TOOLCHAIN" cargo bench --locked --bench measure
 python3 - "$@" <<'PY'
 import subprocess, sys, time, tempfile
 from pathlib import Path

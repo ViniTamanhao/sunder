@@ -31,12 +31,11 @@ fn bounded(reader: impl Read, limit: usize) -> Result<Vec<u8>> {
 }
 #[cfg(test)]
 mod tests {
-    use super::*;
     #[test]
     fn independent_of_metadata() {
-        assert_eq!(bounded(&b"abc"[..], 3).unwrap(), b"abc");
+        assert_eq!(super::bounded(&b"abc"[..], 3).unwrap(), b"abc");
         let mut data = &b"abcde"[..];
-        assert!(bounded(&mut data, 3).is_err());
+        assert!(super::bounded(&mut data, 3).is_err());
         assert_eq!(data, b"e");
     }
 }
