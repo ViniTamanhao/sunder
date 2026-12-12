@@ -5,7 +5,7 @@ Use Linux, rustup, a native C toolchain/linker and initial access to the Rust di
 ```sh
 rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy --target wasm32-wasip2
 scripts/build-guests.sh
-rustup run 1.100.1 cargo build --release --locked
+scripts/native-release.sh
 target/release/sunder validate examples/multi-hop/sunder.toml
 target/release/sunder run examples/multi-hop/sunder.toml
 scripts/check.sh
@@ -70,3 +70,7 @@ The normal check now includes the independent sensor, preview and recorder crate
 Run [release.sh](../scripts/release.sh) for the additional archive extraction, minimal-environment CLI smoke test and offline standalone guest build. Use a clean checkout and default Cargo target directory. Both verification scripts need Linux. The separate [review gate](guides/deployment.md) requires rootless Bubblewrap.
 
 The [GitHub Actions workflow](../.github/workflows/check.yml) uses ordinary pull requests, main pushes and manual dispatch. It pins checkout by commit, disables persisted credentials, requests read-only contents, uses a 45-minute job limit and avoids shared build caches and release credentials. Review action pins against the upstream repository when updating. [GitHub Actions security guidance](https://docs.github.com/en/actions/reference/security/secure-use)
+
+### Comparing builds
+
+[scripts/native-release.sh](../scripts/native-release.sh) runs the pinned native release build with source-path remapping. It supplies its own encoded Rust flags for this step. A plain Cargo release build can embed the absolute checkout path in generated Cranelift panic locations. The release workflow maps the checkout and Cargo registry to fixed prefixes, fixes archive entry order, permissions, owners and timestamps, and includes the source revision. Use clean checkouts with the same compiler, dependencies, native linker, platform and default target directory. Compare the emitted SHA-256 files. Do not infer reproducibility across toolchains or publisher identity from equal bytes.

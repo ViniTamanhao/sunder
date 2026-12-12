@@ -10,7 +10,7 @@ cargo_pinned clippy --release --target wasm32-wasip2 -p sunder-plugin -p sunder-
 command -v timeout >/dev/null
 command -v prlimit >/dev/null
 cargo_pinned test --locked
-cargo_pinned build --release --locked
+scripts/native-release.sh
 release_dir=${CARGO_TARGET_DIR:-target}/release
 scripts/review-example.sh "$(realpath "$release_dir/sunder")"
 tmp=$(mktemp -d)
