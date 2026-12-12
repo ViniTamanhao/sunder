@@ -13,11 +13,8 @@ trap 'rm -rf "$tmp"' EXIT
 root=$tmp/$name
 mkdir "$root"
 cp target/release/sunder CHANGELOG.md INSTALL.md SECURITY.md "$root/"
-if [[ -f LICENSE ]]; then
-    cp LICENSE "$root/"
-else
-    echo 'Internal evaluation only. No project license granted. Publication blocked.' >"$root/LICENSE-STATUS.txt"
-fi
+cp LICENSE THIRD_PARTY.md "$root/"
+python3 scripts/notices.py "$root/notices"
 scripts/stage.sh "$root/moisture"
 cp scripts/worker.sh "$root/"
 sed -e 's|../../INSTALL.md|INSTALL.md|' -e 's|../manifest.md|wit/demo.wit|' \
@@ -37,6 +34,10 @@ tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+
 mkdir "$tmp/install"
 tar xzf "$tmp/$name.tar.gz" -C "$tmp/install"
 installed=$tmp/install/$name
+cmp LICENSE "$installed/LICENSE"
+cmp THIRD_PARTY.md "$installed/THIRD_PARTY.md"
+diff -r "$root/notices" "$installed/notices"
+test -s "$installed/notices/INDEX.txt"
 smoke=$PWD/scripts/smoke.sh
 (cd "$installed/moisture" && env -i PATH=/usr/bin:/bin timeout 30 "$smoke" "$installed/sunder")
 (cd "$installed/sensor" && cargo build --release --locked --offline --target wasm32-wasip2)
