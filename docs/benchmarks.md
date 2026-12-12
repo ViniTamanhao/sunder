@@ -37,3 +37,36 @@ Prepared rows exclude preparation by constructing a fresh composition outside ea
 | Fuel and epoch checks | 1.886 / 1.956 | 60.552 / 73.263 |
 
 The core-only probe instantiates a compiled fixed module on a reused store and separately times a typed 50000-iteration sum. Fuel starts at 100 million where enabled. Epoch checks target tick one with no timer. This isolates instrumentation on a tight loop. It excludes the component ABI, timer, native adapters and application behavior. The unmetered probe exists only in the benchmark executable. Production paths always meter guests.
+
+## v0.4.1 corrective measurements
+
+Revision 9d455e2 against the preserved f7b028f release executable on the same Ryzen 7 5700U, Linux 7.3.8-300.fc45.x86_64, Wasmtime 51.0.1 and Rust 1.100.1. The historical rows above remain tied to 26f431f. The corrected harness explicitly selects the pinned Cargo driver and rustc and clears compiler wrappers. The run succeeded even with RUSTUP_TOOLCHAIN=missing, RUSTC=/missing and RUSTC_WRAPPER=/missing. Reproduce with `scripts/benchmark.sh /path/to/sunder-0.4.0` using a trusted baseline executable. Omit the argument for current-only measurements. The same four warmups, 31 observations and median/p95 ranks apply. Timings are microseconds.
+
+| Trusted core module | Default median / p95 | 2 MiB median / p95 |
+|---|---:|---:|
+| Instantiate and drop | 16.412 / 17.879 | 14.876 / 19.346 |
+| 50000 byte loads in a loop | 95.960 / 110.278 | 147.572 / 163.356 |
+| Grow by 32 pages and drop | 11.314 / 12.012 | 1420.201 / 1541.304 |
+
+The fixed module starts with 17 pages. Both variants enable fuel and epoch checks. The probe changes only memory settings and uses fresh stores for initialization and growth. Timed growth includes export lookup, relocation when needed, and teardown. The old reservation accommodates 49 pages in place. The new one must move. The load loop runs on an already grown memory. This benchmark exposes potentially significant relocation and bounds-check costs that the small demo does not exercise.
+
+Linux /proc/self/status VmSize snapshots in KiB, once per configuration after warmup, were 18864 before, 4278704 instantiated and 4278704 grown for defaults. Revised values were 19124, 86708 and 89844. The initial virtual-size delta fell from 4160 MiB to 66 MiB. These snapshots exclude transient peaks and do not measure resident pages. In a separate supervised run under a 1 GiB address-space ceiling, the old locked demo failed with an mmap request of 0x104000000 bytes. The new locked demo returned 100042. See [multi-memory checks](adversarial-tests.md).
+
+| In-process corrected harness | Median | p95 |
+|---|---:|---:|
+| Bounded manifest read | 15.364 | 21.581 |
+| Bounded historical format 2 demo lock read | 17.250 | 18.089 |
+| Bounded plugin read and hash | 20.882 | 21.231 |
+| Raw plugin read and hash | 13.409 | 13.828 |
+| Prepare three | 21017.722 | 21684.556 |
+| Prepared three | 1087.483 | 1239.804 |
+
+The bounded cases compile the production input module directly, sharing its flags, descriptor checks, byte ceilings and bounded reader. Read-only rows omit parsing. The raw comparator uses fs::read only on the fixed trusted fixture. The original plugin row above also used raw reads.
+
+| Fresh CLI with same three guests | 0.4.0 median / p95 | 0.4.1 median / p95 |
+|---|---:|---:|
+| Validate | 16054 / 17597 | 15973 / 16497 |
+| Verify | 16095 / 17183 | 16066 / 17531 |
+| Locked run | 16811 / 17863 | 16850 / 20393 |
+
+Each binary generated its own profile-specific lock before timing. The CLI results include every corrective change and process launch. Similar medians on this workload do not demonstrate equivalent costs on growth-heavy workloads. No measured value establishes a latency ceiling.

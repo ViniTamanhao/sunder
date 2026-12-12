@@ -76,3 +76,11 @@ The full verification workflow passed in the development checkout and an isolate
 | 14. Practical next step | A controlled extension pilot can test whether reviewers understand authority and resource changes. No production isolation claim follows. |
 
 **CONDITIONAL GO** for a v0.5 pilot. Start with one real extension and an updated dependency, measure legitimate budgets, and ask reviewers to identify a changed grant and budget before approving the candidate. Keep independent OS containment for untrusted compilation. [Security boundary](security-model.md) · [Experiments](adversarial-tests.md)
+
+## v0.4.1 · Independent corrective reassessment
+
+The same reviewed multi-hop guests now complete under an external 1 GiB virtual address ceiling. Profile v2 prevents internal handle-table allocation and checks the caller before native effects. A valid earlier write remains visible on later fuel failure. A 48 MiB bulk operation illustrates delayed interruption. Logical quotas and epoch polling do not guarantee process availability or real-time behavior.
+
+The new mapping policy reduced the observed virtual-size increase per small test memory from 4160 MiB to 66 MiB. A grow crossing the reservation cost about 1.42 ms including teardown, compared with 0.011 ms in the original configuration. Similar locked CLI medians on the small example cannot establish general performance parity. [Measurements](benchmarks.md) · [Review closure](reviews/v0.4.0-independent-review.md)
+
+**CONDITIONAL GO** for a controlled v0.5 extension pilot. First measure legitimate memory growth and latency under external OS containment, and require explicit review of the migrated profile. Retain separate process protection for untrusted compilation and account for native overhead.

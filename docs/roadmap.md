@@ -7,6 +7,7 @@
 | 0.3 · Execution contracts | Completed | SHA-256 artifact identities, JSON composition lockfiles, verification and security-aware dependency diffs. |
 | 0.3.1 · Corrective hardening | Completed | Independent review remediation: canonical grant normalization, `(consumer, import)` diff keying, umask-aware lockfile permissions, unified CLI option parsing, and initialization/offline-contract/diff regression coverage. |
 | 0.4 · Runtime enforcement and security | Completed | Contract-bound guest and host budgets, bounded inputs, supervised adversarial tests, structured reports and release measurements. |
+| 0.4.1 · Corrective security review | Completed | Zero component handles, smaller movable memory reservations, exclusive fuel checks at mediation, consistent diagnostics and explicit profile migration. |
 | 0.5 · Public alpha | Planned | Distribution, developer workflow, CI integration and real-world extension examples. |
 
 Cargo.lock pins Rust build dependencies. The separate sunder.lock records local guest artifacts, bindings, grants and execution semantics. v0.4 keeps the bounded registry and synchronous stores. Signing, remote resolution, a global artifact store, arbitrary linking, provenance, production availability guarantees and complete information-flow analysis are outside its scope. [Measured feasibility assessments](feasibility.md)

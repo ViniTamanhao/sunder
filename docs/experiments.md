@@ -51,7 +51,7 @@ Direct grant added relay -> protected-kv (candidate indirect holders: storage)
 
 With the same pinned guests, the [format 2 record](examples/multi-hop-v2.lock) produced the [successful execution report](examples/locked-report.json). Repeating with the README resource change produced the [failure report](examples/call-limit-report.json). Both outputs were pretty-printed without changing values. The latter terminates with status 1. Service attempts include the rejected edge. Only the first call and plugin denial produce detail records. Budget termination remains visible in the failure field.
 
-The following commands reproduce both in a new directory from the checkout root.
+The following commands now produce the [0.4.1 success](examples/locked-report-041.json) and [0.4.1 failure](examples/call-limit-report-041.json) from the [new profile](examples/multi-hop-041.lock). The previous outputs above are historical.
 
 ```sh
 demo=$(mktemp -d)

@@ -48,3 +48,9 @@ Append `--format json` to locked or unlocked manifest runs. Text remains the def
 Execution includes effective resources, allocations by ID, component, phase, receipt, failure and protected_entries. A completed null receipt denotes a returned service error, which retains the existing exit 0 behavior. Termination returns 1. Failure names include fuel, deadline_ms, wasm_stack, guest_trap, memory_bytes, table_elements, memory_allocation, table_allocation, resource_count, exhausted max_* fields and runtime_error. The current component and phase identify the failing store during initialization or entrypoint. Setup failures can lack a guest identity.
 
 Usage gives host_attempts, component_attempts, peak_depth, authorized_writes, denied_writes, recorded and dropped. The fuel_used, memory_reserved and table_reserved maps are available on success only. Empty maps on failure mean unavailable. JSON excludes detailed key/value contents. Text demos retain the bounded map. [Migration](execution-contracts.md) requires a separate candidate. [Diff JSON](security-diffs.md) now has schema version 2. Exit 2 remains exclusive to changed diff --check.
+
+## Corrections in 0.4.1
+
+Default and explicit text runs share a single path. When details are dropped, text prints the recorded and dropped totals, including on termination. For example, with max_observations set to one the demo prints `Observations truncated: 1 recorded, 3 dropped`. JSON exposes the same usage counters.
+
+An absent entrypoint fails preparation before a worker starts. JSON mode emits no stdout and returns status 1 with a diagnostic on stderr. A locked text run can still print the successful verification line. Inspection, lock generation and current-profile verification remain available without an entrypoint. Handle limit failures report component_handles. Malformed ABI results may report runtime_error. See [migration](execution-contracts.md) before using previous locks.

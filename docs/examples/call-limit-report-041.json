@@ -1,0 +1,56 @@
+{
+    "contract_id": "sha256:5807b7d23eecaa2ed2d4a6bc87c8194c0eaf94f26a01d35b60414ddd1b191717",
+    "execution": {
+        "allocations": {
+            "plugin": {
+                "fuel": 666666,
+                "memory_bytes": 22369621,
+                "table_elements": 1365
+            },
+            "relay": {
+                "fuel": 666666,
+                "memory_bytes": 22369621,
+                "table_elements": 1365
+            },
+            "storage": {
+                "fuel": 666666,
+                "memory_bytes": 22369621,
+                "table_elements": 1365
+            }
+        },
+        "component": "relay",
+        "failure": "max_component_calls",
+        "phase": "entrypoint",
+        "protected_entries": 0,
+        "receipt": null,
+        "resources": {
+            "deadline_ms": 2000,
+            "fuel": 2000000,
+            "instances_per_store": 16,
+            "max_call_depth": 6,
+            "max_component_calls": 1,
+            "max_host_calls": 1000,
+            "max_observations": 128,
+            "max_protected_entries": 128,
+            "memories_per_store": 4,
+            "memory_bytes": 67108864,
+            "table_elements": 4096,
+            "tables_per_store": 4
+        }
+    },
+    "mode": "locked",
+    "schema_version": 1,
+    "status": "terminated",
+    "usage": {
+        "authorized_writes": 0,
+        "component_attempts": 2,
+        "denied_writes": 1,
+        "dropped": 0,
+        "fuel_used": {},
+        "host_attempts": 3,
+        "memory_reserved": {},
+        "peak_depth": 1,
+        "recorded": 2,
+        "table_reserved": {}
+    }
+}

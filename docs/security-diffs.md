@@ -38,3 +38,13 @@ Resource component storage fuel: 333333 => 666666 (relaxed)
 ```
 
 This measured multi-hop change left authority unchanged. Changing component count can also change every surviving allocation. A larger observation buffer changes diagnostic retention. A shorter deadline can prevent useful work. Classifications describe numerical directions only. They neither rate security nor approve execution.
+
+## v0.4.1 comparison
+
+A difference in either schema_version or adapter emits a profile event and execution_semantics. A known profile change alone does not imply an authority change or numeric relaxation. For example, comparing the two recorded format 2 demos produced the following sole change.
+
+```text
+Execution profile: schema 2 sunder-scalar-bounded-v1 => schema 2 sunder-scalar-bounded-v2
+```
+
+Synthetic tests separate schema-only from adapter-only comparisons. The public reader still rejects unsupported schema/profile pairs.

@@ -45,7 +45,7 @@ For isolated verification export a tracked snapshot into a new directory with no
 
 ## Runtime enforcement checks
 
-Install GNU coreutils for timeout and mkfifo. The standard check runs tests/adversarial.rs including real WAT compilation and supervised child CLIs. No privileged operations are needed. Run the focused suite with `cargo test --locked --test adversarial`. The guest compilation step remains mandatory. Run `scripts/benchmark.sh` with Python 3 for the separate optimized measurements. Only the trusted benchmark can instantiate its fixed core loop without metering.
+Install GNU coreutils for timeout and mkfifo and util-linux for prlimit. The standard check runs tests/adversarial.rs including real WAT compilation and supervised child CLIs. No privileged operations are needed. Run the focused suite with `cargo test --locked --test adversarial`. The guest compilation step remains mandatory. Run `scripts/benchmark.sh` with Python 3 for the separate optimized measurements. Only the trusted benchmark can instantiate its fixed core loop without metering.
 
 For a clean rebuild clone locally with `git clone --no-local . /tmp/sunder-clean` into a fresh location, then run scripts/check.sh there with no inherited CARGO_TARGET_DIR. The isolated run can reuse the registry. Keep both canonical vectors and run the release substitution workflow on changes to preparation. [Measured results](benchmarks.md)
 
@@ -54,3 +54,11 @@ For a clean rebuild clone locally with `git clone --no-local . /tmp/sunder-clean
 The baseline is 2c66f73. The release measurements use 26f431f, before additional negative tests and an error-formatting cap. The final implementation and test tree is b8e8493. Review the full change range. Intermediate commits stage the enforcement features, and 88ee926 captured a partially edited diff call that fails to compile. Its immediate successor 2242747 fixes the call. History was preserved.
 
 Both the working tree and a separate local clone of b8e8493 starting without target/ passed scripts/check.sh. The 45 tests comprised 13 library tests, nine adversarial subprocess tests, three CLI tests, nine contract tests, ten execution tests and one concurrent isolation test. Workspace formatting, native and guest Clippy with warnings denied, four release guest builds, native release and substitution passed. All four guest binaries compared byte-for-byte equal across these builds. The isolated host verified the checked-in format 2 multi-hop record. This is evidence about these builds only.
+
+## Corrective release checks
+
+Use Linux with procfs, GNU timeout, mkfifo and util-linux prlimit. A missing supervisor is a failed check. Run `scripts/check.sh` from a clean checkout. Focused checks after guest compilation include `cargo test --locked --test adversarial` and `cargo test --locked --test isolation`. Preserve all three single-component fixtures and their canonical bytes. Regenerate only separate candidate files when reviewing [profile migration](execution-contracts.md).
+
+The current benchmark script selects Rust 1.100.1 through rustup for Cargo and rustc, clears compiler wrappers and uses the project target directory. Use a clean environment for measurements. Build flags, Cargo configuration, machine load and frequency scaling can still affect timing. [Reproduction and historical results](benchmarks.md)
+
+The 0.4.1 implementation at 9d455e2 passed scripts/check.sh locally and in a separate local clone with an initially absent target directory. Both runs passed 56 tests across 14 library, 19 adversarial, three CLI, nine contract, ten execution and one isolation test. Formatting, native and guest Clippy, guest compilation, native release and compatible substitution passed. All four guest files matched across the two builds. The isolated executable verified the [corrected example](examples/multi-hop-041.lock). Later documentation changes do not alter the tested code.

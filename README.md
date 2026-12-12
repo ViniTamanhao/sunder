@@ -2,7 +2,7 @@
 
 > Explicit authority. Inspectable composition. Enforceable execution.
 
-SUNDER 0.4.0 is an experimental Linux CLI for reviewing and running third-party WebAssembly components. An extension denied a direct write may still ask its dependency to write. SUNDER shows the bindings and grants behind that relationship, records the exact component binaries, and checks the reviewed composition before the first guest initializes. Each invocation enforces the reviewed resource policy.
+SUNDER 0.4.1 is an experimental Linux CLI for reviewing and running third-party WebAssembly components. An extension denied a direct write may still ask its dependency to write. SUNDER shows the bindings and grants behind that relationship, records the exact component binaries, and checks the reviewed composition before the first guest initializes. Each invocation enforces the reviewed resource policy.
 
 ```text
 manifest + local artifacts → validated composition → candidate JSON contract
@@ -27,6 +27,12 @@ capabilities = ["protected-kv"]
 
 The executable multi-hop example binds plugin to relay and relay to storage. Only storage receives the write grant. Its interface lets the caller supply a sample. Storage chooses what to write. [Example manifest](examples/multi-hop/sunder.toml)
 
+## Upgrading from v0.4.0
+
+Version 0.4.1 retains contract format 2 and requires `sunder-scalar-bounded-v2` for locked execution. Earlier locks are offline-only. Preserve the approved record, generate a separate candidate, compare it and explicitly select the reviewed file. [Migration commands](docs/execution-contracts.md)
+
+The corrected profile disables internal component handles, uses smaller movable linear memory reservations and checks the caller’s remaining fuel and deadline before native effects. A store needs positive fuel at checked boundaries. Bulk memory work can delay interruption. Text runs now report dropped observations. [Independent review follow-up](docs/reviews/v0.4.0-independent-review.md)
+
 ## Build, review and execute
 
 Use Linux with rustup, a native linker, and a populated Cargo registry or initial network access. From the repository root:
@@ -50,7 +56,7 @@ Review the generated record and preserve it in a trusted location. An independen
 Observed locked execution:
 
 ```text
-Verified sha256:22788be3e2ed7f280d209eff4056fe49f8bfe1ce69dba92ad75ce67139fd6957
+Verified sha256:4196bd1c6af13c31ee30e61c9b65464d8f1048f1165f408df277117fd328aabd
 Call: plugin -> relay.record-sample
 Call: relay -> storage.record-sample
 Protected write by plugin: denied
@@ -71,7 +77,7 @@ sunder diff examples/multi-hop/sunder.lock candidate.lock --format json
 
 After review, select the candidate explicitly with `sunder run "$manifest" --locked --lockfile candidate.lock`. Adopt the exact reviewed file through version control. A failed verification calls for investigating the discrepancy.
 
-Run `scripts/review-example.sh` to substitute a genuine WIT-compatible provider in a temporary project. The original contract rejects it. The diff identifies a changed storage digest with the same authority, and the selected candidate writes key 8 instead of key 7. [Historical experiments](docs/experiments.md) · [Current lockfile](docs/examples/multi-hop-v2.lock)
+Run `scripts/review-example.sh` to substitute a genuine WIT-compatible provider in a temporary project. The original contract rejects it. The diff identifies a changed storage digest with the same authority, and the selected candidate writes key 8 instead of key 7. [Historical experiments](docs/experiments.md) · [Current lockfile](docs/examples/multi-hop-041.lock)
 
 ## Review resource boundaries
 
@@ -90,11 +96,11 @@ Resource invocation fuel: 1000000 => 2000000 (relaxed)
 Resource invocation max_component_calls: 1000 => 1 (tightened)
 ```
 
-It also identifies the changed fuel share of each store. This candidate stops at the relay because the second call exceeds the limit. Use `sunder run "$manifest" --locked --lockfile candidate.lock --format json` for status, phase, effective policy, reservations and operation counts. The [original report](docs/examples/locked-report.json) and [terminated report](docs/examples/call-limit-report.json) show the difference. The original run consumed 255 reported fuel units across three stores, with one denial, one authorized write and two mediated calls. Format 1 locks remain available for [offline comparison and migration](docs/execution-contracts.md).
+It also identifies the changed fuel share of each store. This candidate stops at the relay because the second call exceeds the limit. Use `sunder run "$manifest" --locked --lockfile candidate.lock --format json` for status, phase, effective policy, reservations and operation counts. The [original report](docs/examples/locked-report-041.json) and [terminated report](docs/examples/call-limit-report-041.json) show the difference. The original run consumed 255 reported fuel units across three stores, with one denial, one authorized write and two mediated calls. Format 1 and v0.4.0 format 2 locks remain available for [offline comparison and migration](docs/execution-contracts.md).
 
 Fuel, linear bytes and table slots are partitioned once. Initialization and repeated calls spend the same allocations. A shared guest deadline, bounded call depth, object counts, host attempts, event details and key count complement these limits. Inputs must be bounded local regular files. See [policy and ceilings](docs/resource-policy.md) and [accounting](docs/resource-accounting.md).
 
-After building guests, run `cargo test --locked --test adversarial` with GNU timeout installed. [Adversarial evidence](docs/adversarial-tests.md) covers loops, growth, denied floods and nested failures. Run `scripts/benchmark.sh` with Python 3 for [release measurements](docs/benchmarks.md). This experimental runtime provides no production availability guarantee. Use separate OS containment for hostile compilation and process isolation.
+After building guests, run `cargo test --locked --test adversarial` with GNU timeout, mkfifo and util-linux prlimit installed. [Adversarial evidence](docs/adversarial-tests.md) covers loops, growth, denied floods and nested failures. Run `scripts/benchmark.sh` with Python 3 for [release measurements](docs/benchmarks.md). This experimental runtime provides no production availability guarantee. Use separate OS containment for hostile compilation and process isolation.
 
 ## Scope
 

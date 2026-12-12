@@ -1,12 +1,16 @@
 # Execution contracts · current format 2
 
-SUNDER 0.4.0 writes format 2. Its JSON envelope, ASCII restrictions, normalized order, ID-independent instance names and SHA-256 procedure follow the historical specification below with these changes.
+SUNDER 0.4.1 writes format 2. Its JSON envelope, ASCII restrictions, normalized order, ID-independent instance names and SHA-256 procedure follow the historical specification below with these changes.
 
-* Both schema_version and canonicalization_version are 2. manifest_schema_version stays 1. The adapter is `sunder-scalar-bounded-v1` and the required execution engine is 51.0.1.
+* Both schema_version and canonicalization_version are 2. manifest_schema_version stays 1. The current adapter is `sunder-scalar-bounded-v2` and the required execution engine is 51.0.1.
 * Append allocation after grants on every component, ordered fuel, memory_bytes, table_elements. Append resources after bindings on the payload with all twelve integers in [policy table order](resource-policy.md). No null, missing, duplicate, unknown or positional fields are permitted in either object. Readers check effective shares and ceilings. Declaration shorthand never enters canonical bytes.
-* Hash ASCII `SUNDER/contract/2`, a zero byte and compact UTF-8 payload bytes. The [new canonical vector](../tests/fixtures/canonical-v2.json) for the historical empty component yields `eed8472612d27ac111a09bf7238f0e793d711f1c278cac54625b588354358cf0`. See [envelope](../tests/fixtures/single-v2.lock) and [multi-hop example](examples/multi-hop-v2.lock).
+* Hash ASCII `SUNDER/contract/2`, a zero byte and compact UTF-8 payload bytes. The [v0.4.0 canonical vector](../tests/fixtures/canonical-v2.json) for the historical empty component yields `eed8472612d27ac111a09bf7238f0e793d711f1c278cac54625b588354358cf0`. For that previous profile see [envelope](../tests/fixtures/single-v2.lock) and [multi-hop example](examples/multi-hop-v2.lock).
 * Preserve scalar interfaces, provider order, sample and caller grants. The profile adds the [accounting rules](resource-accounting.md), including fuel, epoch checks, 128 KiB guest stack, bounded native worker, store quotas and cumulative mediation. Changes to those semantics require profile review and versioning.
 * Verify trusted selection and profile, validate current manifest and compare IDs, composition name, entry, bindings, grants, limits and allocations before artifact I/O. Verify each owned binary before compiling it. Finally require full payload equality. Both raised and lowered limits fail. The consuming verified object owns the exact preparations and policy.
+
+The v0.4.0 adapter `sunder-scalar-bounded-v1` remains valid for offline review. The new [canonical bytes](../tests/fixtures/canonical-bounded-v2.json) yield `288eaacd1efcac39a213c4efe3b2985ae372f8de9b1f072b523c9d7f73a9697c`. The adapter is the only changed payload field in this [empty component record](../tests/fixtures/single-bounded-v2.lock) and the [new multi-hop lock](examples/multi-hop-041.lock). It identifies the zero-handle limit, movable memory settings and stricter import checks. [ADR 8](decisions/0008-corrected-scalar-profile.md)
+
+Both verify and locked run reject previous adapters before manifest or artifact access. An independent pin still applies to the exact selected record. Never reuse the previous digest for a new candidate. Unlocked runs always use the current semantics.
 
 Format 1 remains readable offline within current input and graph size ceilings. Historical chains may exceed the execution depth ceiling. Never execute or verify a format 1 lock as a bounded contract. Review a separate candidate and select it deliberately.
 
