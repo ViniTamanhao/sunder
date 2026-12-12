@@ -13,3 +13,11 @@ cargo_pinned test --locked
 cargo_pinned build --release --locked
 release_dir=${CARGO_TARGET_DIR:-target}/release
 scripts/review-example.sh "$(realpath "$release_dir/sunder")"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+scripts/stage.sh "$tmp/moisture"
+smoke=$PWD/scripts/smoke.sh
+host=$(realpath "$release_dir/sunder")
+(cd "$tmp/moisture" && timeout 30 "$smoke" "$host")
+cargo_pinned run --locked --example controller -- 2000
+python3 scripts/docs.py

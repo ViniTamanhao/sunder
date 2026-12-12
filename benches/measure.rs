@@ -130,6 +130,48 @@ fn main() {
     measure("prepared three", load, |c| {
         assert_eq!(run_unlocked(c).receipt, Some(100042));
     });
+    let moisture = Path::new("examples/moisture/update.toml");
+    let preview = Contract::read(Path::new("examples/moisture/sunder.lock")).unwrap();
+    let recording = Contract::read(Path::new("examples/moisture/update.lock")).unwrap();
+    let loaded = Composition::load(moisture).unwrap();
+    let verified = || Verified::verify(moisture, &recording, None).unwrap();
+    measure(
+        "moisture prepare",
+        || (),
+        |_| {
+            black_box(Composition::load(moisture).unwrap());
+        },
+    );
+    measure(
+        "moisture verify + prepare",
+        || (),
+        |_| {
+            black_box(verified());
+        },
+    );
+    measure(
+        "moisture graph + BFS",
+        || (),
+        |_| {
+            black_box(
+                Graph::from_composition(&loaded)
+                    .authority("sensor")
+                    .unwrap(),
+            );
+        },
+    );
+    measure(
+        "moisture diff",
+        || (),
+        |_| {
+            black_box(Diff::compare(&preview, &recording));
+        },
+    );
+    measure("moisture prepared", verified, |v| {
+        let report = v.report_with_sample(2000);
+        assert_eq!(report.receipt, Some(50));
+        assert_eq!(report.observations.values[&1], 50);
+    });
     let dir = tempfile::tempdir().unwrap();
     let single = dir.path().join("single.toml");
     fs::write(&single,"schema-version=1\nname='single'\n[resources]\nfuel=100000\n[entrypoint]\ncomponent='one'\nexport='run'\n[components.one]\nartifact='one.wasm'").unwrap();
